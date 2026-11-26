@@ -1,8 +1,15 @@
 //! Bevy assets, loaders and plugin for EDL, ESL and EBL.
 
+mod behavior;
 mod loader;
 mod plugin;
 
+pub use behavior::{
+    entity_id, try_bevy_entity, BehaviorActionCatalog, BehaviorBridge, BehaviorCommand,
+    BehaviorCommandSet, BehaviorEffectHandler, BehaviorEffectPlugin, BehaviorEmit, BehaviorError,
+    BehaviorEvent, BehaviorEventSet, BehaviorInstance, BehaviorPlugin, BehaviorRuntime,
+    BehaviorSpawnError, BehaviorTickSet, NoopBehaviorBridge, NoopEffectHandler,
+};
 pub use loader::{EblLoader, EdlLoader, EslLoader};
 pub use plugin::{EntityLanguagePlugin, EntityLanguageRegistry, EntityLanguageStatus};
 

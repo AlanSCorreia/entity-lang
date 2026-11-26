@@ -60,7 +60,197 @@ fn use_content(
 }
 ```
 
-## Exemplo
+## Runtime de comportamento (0.3)
+
+O adapter inclui o componente `BehaviorInstance` e o `BehaviorPlugin`. O jogo
+implementa `BehaviorBridge` para ler seus componentes/resources e transformar
+chamadas EBL em comandos.
+
+```rust
+use bevy::prelude::*;
+use entity_lang::runtime::{CallArg, CommandBuffer, HostError, Value};
+use entity_lang_bevy::{BehaviorBridge, BehaviorInstance, BehaviorPlugin};
+
+#[derive(Resource, Default)]
+struct MyBridge;
+
+impl BehaviorBridge for MyBridge {
+    fn get_member(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        receiver: &Value,
+        member: &str,
+    ) -> Result<Value, HostError> {
+        // leia componentes/resources do jogo
+        Ok(Value::Null)
+    }
+
+    fn call_function(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        name: &str,
+        args: &[CallArg],
+        commands: &mut CommandBuffer,
+    ) -> Result<Value, HostError> {
+        commands.action(name, args.to_vec());
+        Ok(Value::Null)
+    }
+}
+
+App::new()
+    .add_plugins(MinimalPlugins)
+    .add_plugins(BehaviorPlugin::<MyBridge>::default())
+    .run();
+```
+
+Spawn (de um sistema exclusivo ou startup com `&mut World`):
+
+```rust
+let behavior = BehaviorInstance::spawn::<MyBridge>(world, entity, &module)?;
+world.entity_mut(entity).insert(behavior);
+```
+
+`BehaviorInstance::spawn` retorna `BehaviorSpawnError::MissingBridge` se a bridge
+não estiver no `World`; ele nunca cria uma bridge default. Isso também vale para
+chamadas feitas de dentro da própria bridge durante o tick.
+
+- O tick roda em `FixedUpdate`, no `BehaviorTickSet`.
+- `BehaviorRuntime` usa 64 Hz por padrão (o mesmo default do `FixedUpdate`);
+  ajuste `ticks_per_second` se o jogo usar outro rate.
+- Comandos viram `Messages<BehaviorCommand>`; erros viram
+  `Messages<BehaviorError>`.
+- O bridge é removido do `World` durante o tick para poder receber
+  `&mut World`. Prefira `CommandBuffer` para efeitos transacionais; mutações
+  diretas no mundo não são revertidas por `transaction`.
+- O componente `BehaviorInstance` permanece no lugar; o tick move o `Instance`
+  internamente e usa `bypass_change_detection`, então observers de lifecycle e
+  `Changed<BehaviorInstance>` não disparam a cada tick. Durante o tick,
+  `BehaviorInstance::instance` fica temporariamente `None`.
+- Use o mesmo tipo `B` em `BehaviorPlugin::<B>` e `BehaviorInstance::spawn::<B>`.
+
+### Eventos Bevy ↔ EBL
+
+Bevy → EBL: envie uma message `BehaviorEvent` com a entidade alvo.
+
+```rust
+use entity_lang_bevy::BehaviorEvent;
+
+app.world_mut().write_message(
+    BehaviorEvent::new(entity, "damage_taken").with_arg(5.0),
+);
+```
+
+O encaminhamento roda em `PreUpdate`, no `BehaviorEventSet`, antes do
+`RunFixedMainLoop`. Messages escritas em `Update` são encaminhadas no
+`PreUpdate` do frame seguinte e não se perdem em frames sem passo fixo. Para o
+mesmo step, escreva em `PreUpdate` antes de `BehaviorEventSet` ou chame
+`BehaviorInstance::send` diretamente; messages escritas em `FixedUpdate` entram
+no próximo frame.
+
+EBL → Bevy: um `Command::Emit` produz uma message `BehaviorEmit`
+(`entity`, `tick`, `name`, `args`). O `BehaviorCommand` original também continua
+sendo emitido.
+
+```rust
+use entity_lang_bevy::BehaviorEmit;
+
+fn on_emit(mut emits: MessageReader<BehaviorEmit>) {
+    for emit in emits.read() {
+        info!("{} emitiu {}", emit.entity, emit.name);
+    }
+}
+```
+
+### Efeitos
+
+O `BehaviorEffectPlugin<H>` consome `BehaviorCommand` em `Update`, no
+`BehaviorCommandSet`, e entrega `Action`/`Set`/`Emit` ao `BehaviorEffectHandler`.
+O handler roda em sistema exclusivo e pode consultar/mutar o `World`
+imediatamente.
+
+```rust
+use bevy::prelude::*;
+use entity_lang::runtime::{CallArg, CommandTarget, Value};
+use entity_lang_bevy::{BehaviorEffectHandler, BehaviorEffectPlugin};
+
+#[derive(Resource, Default)]
+struct MyEffects;
+
+impl BehaviorEffectHandler for MyEffects {
+    fn action(&mut self, world: &mut World, entity: Entity, name: &str, _args: &[CallArg]) {
+        if name == "heal" {
+            if let Some(mut health) = world.get_mut::<Health>(entity) {
+                health.0 += 10.0;
+            }
+        }
+    }
+
+    fn set(
+        &mut self,
+        world: &mut World,
+        entity: Entity,
+        target: &CommandTarget,
+        value: &Value,
+    ) {
+        // aplique o campo conforme o componente do jogo
+    }
+
+    fn emit(&mut self, _world: &mut World, _entity: Entity, _name: &str, _args: &[CallArg]) {}
+}
+
+App::new()
+    .add_plugins(MinimalPlugins)
+    .add_plugins(BehaviorPlugin::<MyBridge>::default())
+    .add_plugins(BehaviorEffectPlugin::<MyEffects>::default());
+```
+
+- Adicione `BehaviorEffectPlugin` depois de `BehaviorPlugin`; ele usa a message
+  `BehaviorCommand` registrada pelo primeiro.
+- O handler é removido do `World` durante o dispatch. Se precisar ler o próprio
+  handler como resource, guarde os dados em outro lugar.
+- `BehaviorCommand`/`BehaviorEmit` continuam disponíveis para quem preferir
+  tratar os efeitos manualmente.
+- Sistemas do jogo que devem ver as mutações do handler rodam depois de
+  `BehaviorCommandSet`.
+
+### Catálogo de ações
+
+`BehaviorActionCatalog` registra ações por nome e implementa
+`BehaviorEffectHandler` (apenas `Action`; `Set`/`Emit` são no-op).
+
+```rust
+let mut catalog = app.world_mut().resource_mut::<BehaviorActionCatalog>();
+catalog.register("heal", |world, entity, args| {
+    if let Some(mut health) = world.get_mut::<Health>(entity) {
+        health.0 += 10.0;
+    }
+});
+```
+
+Para usar o catálogo como handler:
+
+```rust
+App::new()
+    .add_plugins(MinimalPlugins)
+    .add_plugins(BehaviorPlugin::<MyBridge>::default())
+    .add_plugins(BehaviorEffectPlugin::<BehaviorActionCatalog>::default());
+```
+
+- O catálogo usa `BTreeMap`, então `names()` é determinístico.
+- A closure recebe `&mut World`, a entidade dona e os `CallArg` avaliados.
+- `register`, `remove`, `contains`, `len`, `is_empty`, `names` e `dispatch`
+  estão disponíveis.
+- O catálogo é removido do `World` durante o dispatch; registre ações em
+  startup/fora do handler. Para `Set`/`Emit`, embuta o catálogo em um
+  `BehaviorEffectHandler` próprio e delegue `action` para `dispatch`.
+- A bridge pode consultar `BehaviorActionCatalog::contains` para distinguir uma
+  ação de uma função pura, quando o catálogo estiver no `World`.
+
+## Exemplos
+
+Carregamento dos três formatos:
 
 ```bash
 cargo run -p entity-lang-bevy --example load_assets
@@ -69,9 +259,20 @@ cargo run -p entity-lang-bevy --example load_assets
 O exemplo configura o `AssetPlugin` para `crates/entity-lang-bevy/assets` e imprime
 a contagem de entidades, regras ESL e módulos EBL.
 
+Simulação headless de patrulha/combate:
+
+```bash
+cargo run -p entity-lang-bevy --example patrol
+```
+
+O `patrol` usa o runtime, a bridge, o catálogo de ações e o `bandit.ebl`:
+o bandit patrulha, vê o player, entra em combate, persegue/ataca, perde o alvo,
+vai para busca e volta a patrulhar. Ele roda em ticks fixos e imprime transições
+de estado e efeitos no terminal.
+
 ## O que o adapter não faz
 
-- Não executa EBL.
+- Não traz sentidos prontos; o jogo implementa `BehaviorBridge`.
 - Não aplica ESL em componentes Bevy automaticamente.
 - Não converte EDL em entidades/spawns do mundo.
 

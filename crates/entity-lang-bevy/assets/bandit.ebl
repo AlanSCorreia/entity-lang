@@ -1,29 +1,31 @@
 module bandit {
-  memory {
-    last_seen: Position?
-    alert: u8 = 0
-  }
+    version 1;
 
-  sense sight(range: 20.0 blocks, fov: 120deg)
-  sense hearing(range: 10.0 blocks)
-
-  state patrol (default) {
-    when sight.sees(player) -> combat
-    every 1.0s { wander(around: spawn, radius: 12.0 blocks) }
-  }
-
-  state combat {
-    on enter { last_seen = player.position }
-    when target? and target.distance <= self.weapon_reach {
-      attack(target)
-    } else when target? {
-      chase(target, speed: 1.15 blocks/s)
+    memory {
+        last_seen: Position?
+        alert: u8 = 0
     }
-    after 5.0s when not sight.sees(player) -> search
-  }
 
-  state search {
-    on enter { if last_seen? { move_to(last_seen) } }
-    after 8.0s -> patrol
-  }
+    sense sight(range: 20.0 blocks, fov: 120deg)
+    sense hearing(range: 10.0 blocks)
+
+    state patrol (default) {
+        when sight.sees(player) -> combat
+        every 1.0s { wander(around: spawn, radius: 12.0 blocks) }
+    }
+
+    state combat {
+        on enter { last_seen = player.position }
+        when target? and target.distance <= self.weapon_reach {
+            attack(target)
+        } else when target? {
+            chase(target, speed: 1.15 blocks/s)
+        }
+        after 5.0s when not sight.sees(player) -> search
+    }
+
+    state search {
+        on enter { if last_seen? { move_to(last_seen) } }
+        after 8.0s -> patrol
+    }
 }
