@@ -1,0 +1,773 @@
+//! ESL — Entity Style Language.
+//!
+//! A CSS-like cascade with explicit domains:
+//!
+//! ```text
+//! @domain stats;
+//! entity.actor { health: 100; speed: 4.5 units/s; }
+//! entity.actor:burning { health: *0.9; }
+//!
+//! @domain visual;
+//! #player { tint: "#ffcc00"; }
+//! ```
+
+use std::collections::{BTreeMap, HashSet};
+
+use crate::error::Diagnostic;
+use crate::span::{SourceMap, Span};
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum EslDomain {
+    Stats,
+    Visual,
+}
+
+impl EslDomain {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "stats" => Some(Self::Stats),
+            "visual" => Some(Self::Visual),
+            _ => None,
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stats => "stats",
+            Self::Visual => "visual",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EslAttributeOp {
+    Exists,
+    Eq,
+    NotEq,
+    Ge,
+    Le,
+    Gt,
+    Lt,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EslAttribute {
+    pub key: String,
+    pub op: EslAttributeOp,
+    pub value: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EslSelector {
+    pub target_tag: Option<String>,
+    pub target_id: Option<String>,
+    pub required_classes: Vec<String>,
+    pub required_states: Vec<String>,
+    pub required_attributes: Vec<EslAttribute>,
+    pub specificity: u32,
+}
+
+impl EslSelector {
+    pub fn matches(
+        &self,
+        tag: &str,
+        id: &str,
+        classes: &HashSet<String>,
+        states: &HashSet<String>,
+        attributes: &BTreeMap<String, String>,
+    ) -> bool {
+        if let Some(target) = &self.target_tag {
+            if target != tag {
+                return false;
+            }
+        }
+        if let Some(target) = &self.target_id {
+            if normalize_selector_id(target) != normalize_selector_id(id) {
+                return false;
+            }
+        }
+        if !self
+            .required_classes
+            .iter()
+            .all(|class| classes.contains(class))
+        {
+            return false;
+        }
+        if !self
+            .required_states
+            .iter()
+            .all(|state| states.contains(state))
+        {
+            return false;
+        }
+        self.required_attributes
+            .iter()
+            .all(|test| attribute_matches(test, attributes))
+    }
+}
+
+fn normalize_selector_id(value: &str) -> String {
+    value.replace("::", ":")
+}
+
+fn attribute_matches(test: &EslAttribute, attributes: &BTreeMap<String, String>) -> bool {
+    let Some(value) = attributes.get(&test.key) else {
+        return test.op == EslAttributeOp::NotEq;
+    };
+    match test.op {
+        EslAttributeOp::Exists => true,
+        EslAttributeOp::Eq => value == &test.value,
+        EslAttributeOp::NotEq => value != &test.value,
+        EslAttributeOp::Ge | EslAttributeOp::Le | EslAttributeOp::Gt | EslAttributeOp::Lt => {
+            let (Ok(left), Ok(right)) = (value.parse::<f32>(), test.value.parse::<f32>()) else {
+                return false;
+            };
+            match test.op {
+                EslAttributeOp::Ge => left >= right,
+                EslAttributeOp::Le => left <= right,
+                EslAttributeOp::Gt => left > right,
+                EslAttributeOp::Lt => left < right,
+                _ => false,
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum EslValue {
+    Number(f32),
+    Percentage(f32),
+    Unit { value: f32, unit: String },
+    Bool(bool),
+    String(String),
+    Symbol(String),
+    Add(f32),
+    Multiply(f32),
+}
+
+impl EslValue {
+    pub fn as_number(&self) -> Option<f32> {
+        match self {
+            Self::Number(value) | Self::Add(value) | Self::Multiply(value) => Some(*value),
+            Self::Percentage(value) => Some(*value / 100.0),
+            Self::Unit { value, .. } => Some(*value),
+            Self::Bool(value) => Some(u8::from(*value) as f32),
+            Self::String(_) | Self::Symbol(_) => None,
+        }
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Self::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::String(value) | Self::Symbol(value) => Some(value),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EslDeclaration {
+    pub property: String,
+    pub value: EslValue,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EslRule {
+    pub selector: EslSelector,
+    pub declarations: Vec<EslDeclaration>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct EslDomainBlock {
+    pub domain: EslDomain,
+    pub rules: Vec<EslRule>,
+}
+
+/// Selector context used to resolve declarations.
+#[derive(Clone, Copy, Debug)]
+pub struct EslContext<'a> {
+    pub tag: &'a str,
+    pub id: &'a str,
+    pub classes: &'a HashSet<String>,
+    pub states: &'a HashSet<String>,
+    pub attributes: &'a BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct EslStylesheet {
+    pub blocks: Vec<EslDomainBlock>,
+}
+
+impl EslStylesheet {
+    pub fn rules(&self, domain: EslDomain) -> impl Iterator<Item = &EslRule> {
+        self.blocks
+            .iter()
+            .filter(move |block| block.domain == domain)
+            .flat_map(|block| block.rules.iter())
+    }
+
+    /// Resolves a numeric stat using `(base + sum(adds)) * product(multiplies)`.
+    pub fn resolve_number(
+        &self,
+        context: &EslContext<'_>,
+        property: &str,
+        default_base: f32,
+    ) -> f32 {
+        let mut best_specificity = 0u32;
+        let mut has_base = false;
+        let mut base = default_base;
+        let mut additive_sum = 0.0f32;
+        let mut multiplier = 1.0f32;
+
+        for rule in self.rules(EslDomain::Stats) {
+            if !rule.selector.matches(
+                context.tag,
+                context.id,
+                context.classes,
+                context.states,
+                context.attributes,
+            ) {
+                continue;
+            }
+            for declaration in &rule.declarations {
+                if declaration.property != property {
+                    continue;
+                }
+                match declaration.value {
+                    EslValue::Number(value) | EslValue::Unit { value, .. } => {
+                        if !has_base || rule.selector.specificity >= best_specificity {
+                            best_specificity = rule.selector.specificity;
+                            base = value;
+                            has_base = true;
+                        }
+                    }
+                    EslValue::Percentage(value) => {
+                        if !has_base || rule.selector.specificity >= best_specificity {
+                            best_specificity = rule.selector.specificity;
+                            base = value / 100.0;
+                            has_base = true;
+                        }
+                    }
+                    EslValue::Add(value) => additive_sum += value,
+                    EslValue::Multiply(value) => multiplier *= value,
+                    EslValue::Bool(_) | EslValue::String(_) | EslValue::Symbol(_) => {}
+                }
+            }
+        }
+
+        (base + additive_sum) * multiplier
+    }
+
+    /// Resolves the highest-specificity visual value. Ties use declaration order.
+    pub fn resolve_visual(&self, context: &EslContext<'_>, property: &str) -> Option<EslValue> {
+        let mut best: Option<(u32, &EslValue)> = None;
+        for rule in self.rules(EslDomain::Visual) {
+            if !rule.selector.matches(
+                context.tag,
+                context.id,
+                context.classes,
+                context.states,
+                context.attributes,
+            ) {
+                continue;
+            }
+            for declaration in &rule.declarations {
+                if declaration.property != property {
+                    continue;
+                }
+                if best.is_none_or(|(specificity, _)| rule.selector.specificity >= specificity) {
+                    best = Some((rule.selector.specificity, &declaration.value));
+                }
+            }
+        }
+        best.map(|(_, value)| value.clone())
+    }
+
+    pub fn resolve_symbol(&self, context: &EslContext<'_>, property: &str) -> Option<String> {
+        self.resolve_visual(context, property)
+            .and_then(|value| value.as_str().map(str::to_string))
+    }
+}
+
+fn strip_comments(source: &str) -> String {
+    let mut output = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("/*") {
+        output.push_str(&rest[..start]);
+        let comment = &rest[start + 2..];
+        if let Some(end) = comment.find("*/") {
+            let total = start + 2 + end + 2;
+            for byte in rest.as_bytes()[start..total].iter().copied() {
+                output.push(if byte == b'\n' { '\n' } else { ' ' });
+            }
+            rest = &rest[total..];
+        } else {
+            for byte in rest.as_bytes()[start..].iter().copied() {
+                output.push(if byte == b'\n' { '\n' } else { ' ' });
+            }
+            return output;
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
+fn split_declarations(body: &str) -> Vec<&str> {
+    let mut declarations = Vec::new();
+    let mut start = 0usize;
+    let mut quote = None;
+    for (index, character) in body.char_indices() {
+        match character {
+            '"' | '\'' => {
+                if quote == Some(character) {
+                    quote = None;
+                } else if quote.is_none() {
+                    quote = Some(character);
+                }
+            }
+            ';' if quote.is_none() => {
+                declarations.push(&body[start..index]);
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    declarations.push(&body[start..]);
+    declarations
+}
+
+fn split_once_outside_quotes(value: &str, needle: char) -> Option<(&str, &str)> {
+    let mut quote = None;
+    for (index, character) in value.char_indices() {
+        match character {
+            '"' | '\'' => {
+                if quote == Some(character) {
+                    quote = None;
+                } else if quote.is_none() {
+                    quote = Some(character);
+                }
+            }
+            character if character == needle && quote.is_none() => {
+                return Some((&value[..index], &value[index + character.len_utf8()..]));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn parse_value(raw: &str) -> Result<EslValue, String> {
+    let value = raw.trim();
+    if value.is_empty() {
+        return Err("valor vazio".to_string());
+    }
+    if value == "true" {
+        return Ok(EslValue::Bool(true));
+    }
+    if value == "false" {
+        return Ok(EslValue::Bool(false));
+    }
+    if let Some(rest) = value.strip_prefix('+') {
+        return rest
+            .trim()
+            .parse::<f32>()
+            .map(EslValue::Add)
+            .map_err(|_| format!("valor aditivo inválido: {value}"));
+    }
+    if let Some(rest) = value.strip_prefix('*') {
+        return rest
+            .trim()
+            .parse::<f32>()
+            .map(EslValue::Multiply)
+            .map_err(|_| format!("valor multiplicativo inválido: {value}"));
+    }
+    if (value.starts_with('"') && value.ends_with('"'))
+        || (value.starts_with('\'') && value.ends_with('\''))
+    {
+        if value.len() < 2 {
+            return Err("string vazia".to_string());
+        }
+        return Ok(EslValue::String(value[1..value.len() - 1].to_string()));
+    }
+    if let Some(number) = take_number(value) {
+        let rest = value[number.len..].trim();
+        if rest.is_empty() {
+            return Ok(EslValue::Number(number.value));
+        }
+        if rest == "%" {
+            return Ok(EslValue::Percentage(number.value));
+        }
+        return Ok(EslValue::Unit {
+            value: number.value,
+            unit: rest.to_string(),
+        });
+    }
+    if value
+        .chars()
+        .all(|character| !character.is_whitespace() && character != '{' && character != '}')
+    {
+        return Ok(EslValue::Symbol(value.to_string()));
+    }
+    Err(format!("valor ESL inválido: {value}"))
+}
+
+struct ParsedNumber {
+    value: f32,
+    len: usize,
+}
+
+fn take_number(value: &str) -> Option<ParsedNumber> {
+    let mut seen_digit = false;
+    let mut seen_dot = false;
+    let mut end = 0usize;
+    for (index, character) in value.char_indices() {
+        match character {
+            '0'..='9' => {
+                seen_digit = true;
+                end = index + character.len_utf8();
+            }
+            '.' if !seen_dot => {
+                seen_dot = true;
+                end = index + character.len_utf8();
+            }
+            '-' if index == 0 => {
+                end = index + character.len_utf8();
+            }
+            _ => break,
+        }
+    }
+    if !seen_digit {
+        return None;
+    }
+    let parsed = value[..end].parse::<f32>().ok()?;
+    Some(ParsedNumber {
+        value: parsed,
+        len: end,
+    })
+}
+
+fn parse_selector(raw: &str) -> Result<EslSelector, String> {
+    let mut selector = EslSelector {
+        target_tag: None,
+        target_id: None,
+        required_classes: Vec::new(),
+        required_states: Vec::new(),
+        required_attributes: Vec::new(),
+        specificity: 0,
+    };
+    let mut rest = raw.trim();
+    if rest.is_empty() {
+        return Err("seletor vazio".to_string());
+    }
+    if !rest.starts_with(['.', '#', ':', '[']) {
+        let end = rest.find(['.', '#', ':', '[']).unwrap_or(rest.len());
+        let tag = rest[..end].trim();
+        if tag.is_empty() {
+            return Err("tag vazia".to_string());
+        }
+        selector.target_tag = Some(tag.to_string());
+        selector.specificity += 1;
+        rest = &rest[end..];
+    }
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix('.') {
+            let end = after.find(['.', '#', ':', '[']).unwrap_or(after.len());
+            let class = &after[..end];
+            if class.is_empty() {
+                return Err("classe vazia".to_string());
+            }
+            selector.required_classes.push(class.to_string());
+            selector.specificity += 10;
+            rest = &after[end..];
+        } else if let Some(after) = rest.strip_prefix('#') {
+            let (id, state, consumed) = parse_id_and_state(after)?;
+            selector.target_id = Some(id);
+            selector.specificity += 100;
+            if let Some(state) = state {
+                selector.required_states.push(state);
+                selector.specificity += 10;
+            }
+            rest = &after[consumed..];
+        } else if let Some(after) = rest.strip_prefix(':') {
+            let end = after.find(['.', '#', ':', '[']).unwrap_or(after.len());
+            let state = &after[..end];
+            if state.is_empty() {
+                return Err("estado vazio".to_string());
+            }
+            selector.required_states.push(state.to_string());
+            selector.specificity += 10;
+            rest = &after[end..];
+        } else if let Some(after) = rest.strip_prefix('[') {
+            let Some(end) = after.find(']') else {
+                return Err("atributo sem ']'".to_string());
+            };
+            let test = &after[..end];
+            selector.required_attributes.push(parse_attribute(test)?);
+            selector.specificity += 10;
+            rest = &after[end + 1..];
+        } else {
+            return Err(format!("seletor inválido: {rest}"));
+        }
+    }
+    Ok(selector)
+}
+
+fn parse_id_and_state(after: &str) -> Result<(String, Option<String>, usize), String> {
+    let mut end = 0usize;
+    let bytes = after.as_bytes();
+    while end < bytes.len() {
+        let character = bytes[end] as char;
+        if character == ':' {
+            if bytes.get(end + 1) == Some(&b':') {
+                end += 2;
+                continue;
+            }
+            break;
+        }
+        if matches!(character, '.' | '#' | '[' | ']' | ' ' | '\t' | '\n') {
+            break;
+        }
+        end += 1;
+    }
+    let id = after[..end].replace("::", ":");
+    if id.is_empty() {
+        return Err("id vazio".to_string());
+    }
+    if bytes.get(end) == Some(&b':') {
+        let state_start = end + 1;
+        let mut state_end = state_start;
+        while state_end < bytes.len() {
+            let character = bytes[state_end] as char;
+            if matches!(character, '.' | '#' | ':' | '[' | ']' | ' ' | '\t' | '\n') {
+                break;
+            }
+            state_end += 1;
+        }
+        let state = &after[state_start..state_end];
+        if state.is_empty() {
+            return Err("estado vazio".to_string());
+        }
+        return Ok((id, Some(state.to_string()), state_end));
+    }
+    Ok((id, None, end))
+}
+
+fn parse_attribute(raw: &str) -> Result<EslAttribute, String> {
+    let raw = raw.trim();
+    if raw.is_empty() {
+        return Err("atributo vazio".to_string());
+    }
+    let operators = ["!=", ">=", "<=", "=", ">", "<"];
+    for operator in operators {
+        if let Some(index) = raw.find(operator) {
+            let key = raw[..index].trim();
+            let value = raw[index + operator.len()..].trim();
+            if key.is_empty() || value.is_empty() {
+                return Err(format!("atributo inválido: {raw}"));
+            }
+            let op = match operator {
+                "=" => EslAttributeOp::Eq,
+                "!=" => EslAttributeOp::NotEq,
+                ">=" => EslAttributeOp::Ge,
+                "<=" => EslAttributeOp::Le,
+                ">" => EslAttributeOp::Gt,
+                "<" => EslAttributeOp::Lt,
+                _ => unreachable!(),
+            };
+            return Ok(EslAttribute {
+                key: key.to_string(),
+                op,
+                value: value.trim_matches(['"', '\'']).to_string(),
+            });
+        }
+    }
+    Ok(EslAttribute {
+        key: raw.to_string(),
+        op: EslAttributeOp::Exists,
+        value: String::new(),
+    })
+}
+
+struct Parser<'a> {
+    source: &'a str,
+    position: usize,
+    map: SourceMap,
+}
+
+impl<'a> Parser<'a> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            position: 0,
+            map: SourceMap::new(source),
+        }
+    }
+
+    fn error(&self, start: usize, end: usize, message: impl Into<String>) -> Diagnostic {
+        Diagnostic::syntax(self.map.span(start, end), message)
+    }
+
+    fn skip_whitespace(&mut self) {
+        while let Some(character) = self.source[self.position..].chars().next() {
+            if !character.is_whitespace() {
+                break;
+            }
+            self.position += character.len_utf8();
+        }
+    }
+
+    fn parse(mut self) -> Result<EslStylesheet, Diagnostic> {
+        let mut blocks = Vec::new();
+        loop {
+            self.skip_whitespace();
+            if self.position >= self.source.len() {
+                break;
+            }
+            if self.source[self.position..].starts_with('@') {
+                let start = self.position;
+                self.position += 1;
+                let (word, word_end) = take_word(self.source, self.position);
+                if word != "domain" {
+                    return Err(self.error(
+                        start,
+                        word_end,
+                        format!("at-rule desconhecida: @{word}"),
+                    ));
+                }
+                self.position = word_end;
+                self.skip_whitespace();
+                let (domain_name, domain_end) = take_word(self.source, self.position);
+                let Some(domain) = EslDomain::parse(domain_name) else {
+                    return Err(self.error(
+                        self.position,
+                        domain_end,
+                        format!("domínio ESL desconhecido: '{domain_name}'"),
+                    ));
+                };
+                self.position = domain_end;
+                self.skip_whitespace();
+                self.expect_char(';', start)?;
+                blocks.push(EslDomainBlock {
+                    domain,
+                    rules: Vec::new(),
+                });
+                continue;
+            }
+            let domain = blocks.last().map(|block| block.domain).ok_or_else(|| {
+                self.error(self.position, self.position, "regra antes de @domain")
+            })?;
+            let rule = self.parse_rule()?;
+            let Some(block) = blocks.last_mut() else {
+                unreachable!("domain checked above");
+            };
+            if block.domain == domain {
+                block.rules.push(rule);
+            }
+        }
+        Ok(EslStylesheet { blocks })
+    }
+
+    fn expect_char(&mut self, expected: char, start: usize) -> Result<(), Diagnostic> {
+        self.skip_whitespace();
+        match self.source[self.position..].chars().next() {
+            Some(character) if character == expected => {
+                self.position += character.len_utf8();
+                Ok(())
+            }
+            _ => Err(self.error(start, self.position, format!("esperado '{expected}'"))),
+        }
+    }
+
+    fn parse_rule(&mut self) -> Result<EslRule, Diagnostic> {
+        let start = self.position;
+        let Some(open) = self.source[self.position..].find('{') else {
+            return Err(self.error(start, self.source.len(), "regra sem '{'"));
+        };
+        let open = start + open;
+        let selector_raw = self.source[start..open].trim();
+        let selector =
+            parse_selector(selector_raw).map_err(|message| self.error(start, open, message))?;
+        let Some(close) = self.source[open + 1..].find('}') else {
+            return Err(self.error(open, self.source.len(), "regra sem '}'"));
+        };
+        let close = open + 1 + close;
+        let body = &self.source[open + 1..close];
+        self.position = close + 1;
+        let mut declarations = Vec::new();
+        for raw in split_declarations(body) {
+            let raw = raw.trim();
+            if raw.is_empty() {
+                continue;
+            }
+            let Some((property, value)) = split_once_outside_quotes(raw, ':') else {
+                return Err(self.error(open, close, format!("declaração sem ':': {raw}")));
+            };
+            let property = property.trim();
+            if property.is_empty() {
+                return Err(self.error(open, close, "propriedade vazia"));
+            }
+            let value = parse_value(value).map_err(|message| self.error(open, close, message))?;
+            declarations.push(EslDeclaration {
+                property: property.to_string(),
+                value,
+                span: self.map.span(open, close),
+            });
+        }
+        if declarations.is_empty() {
+            return Err(self.error(open, close, "regra sem declarações"));
+        }
+        Ok(EslRule {
+            selector,
+            declarations,
+            span: self.map.span(start, close + 1),
+        })
+    }
+}
+
+fn take_word(source: &str, start: usize) -> (&str, usize) {
+    let mut end = start;
+    for character in source[start..].chars() {
+        if character.is_whitespace() || matches!(character, ';' | '{' | '}') {
+            break;
+        }
+        end += character.len_utf8();
+    }
+    (&source[start..end], end)
+}
+
+/// Parses and validates an ESL stylesheet.
+pub fn parse_esl(source: &str) -> Result<EslStylesheet, Diagnostic> {
+    let cleaned = strip_comments(source);
+    let stylesheet = Parser::new(&cleaned).parse()?;
+    validate_esl(&stylesheet)?;
+    Ok(stylesheet)
+}
+
+pub fn validate_esl(stylesheet: &EslStylesheet) -> Result<(), Diagnostic> {
+    for block in &stylesheet.blocks {
+        for rule in &block.rules {
+            for declaration in &rule.declarations {
+                if block.domain == EslDomain::Visual
+                    && matches!(declaration.value, EslValue::Add(_) | EslValue::Multiply(_))
+                {
+                    return Err(Diagnostic::validation(
+                        declaration.span,
+                        format!(
+                            "'{}' usa modificador numérico no domínio visual",
+                            declaration.property
+                        ),
+                    ));
+                }
+            }
+        }
+    }
+    Ok(())
+}

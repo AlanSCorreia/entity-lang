@@ -1,0 +1,13 @@
+[package]
+name = "entity-lang-bevy"
+description = "Integração Bevy 0.20 para EDL, ESL e EBL"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[dependencies]
+bevy.workspace = true
+entity-lang.workspace = true

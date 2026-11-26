@@ -1,0 +1,19 @@
+<edl version="1" namespace="demo">
+  <header>
+    <meta name="title" value="Entity Lang Demo" />
+    <require namespace="core" />
+  </header>
+  <body>
+    <entity id="player" class="actor player">
+      <component name="health" max="100" />
+      <component name="inventory" slots="6" />
+    </entity>
+    <entity id="bandit" class="actor hostile">
+      <component name="health" max="20" />
+      <component name="faction" value="outlaws" />
+    </entity>
+    <entity id="oak" class="resource wood">
+      <component name="item" weight="0.5" />
+    </entity>
+  </body>
+</edl>

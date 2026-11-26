@@ -1,0 +1,498 @@
+//! EDL — Entity Definition Language.
+//!
+//! A small XML-like document for generic entity and component definitions:
+//!
+//! ```text
+//! <edl version="1" namespace="core">
+//!   <header>
+//!     <meta name="title" value="Example" />
+//!     <require namespace="core" />
+//!   </header>
+//!   <body>
+//!     <entity id="player" class="actor">
+//!       <component name="health" max="100" />
+//!     </entity>
+//!   </body>
+//! </edl>
+//! ```
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::error::Diagnostic;
+use crate::span::{SourceMap, Span};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdlMeta {
+    pub name: String,
+    pub value: Option<String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdlComponent {
+    pub name: String,
+    pub attributes: BTreeMap<String, String>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdlEntity {
+    pub id: String,
+    pub qualified_id: String,
+    pub classes: Vec<String>,
+    pub attributes: BTreeMap<String, String>,
+    pub components: Vec<EdlComponent>,
+    pub children: Vec<EdlEntity>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdlDocument {
+    pub version: u32,
+    pub namespace: String,
+    pub meta: Vec<EdlMeta>,
+    pub requires: Vec<String>,
+    pub entities: Vec<EdlEntity>,
+}
+
+impl EdlDocument {
+    pub fn entity(&self, id: &str) -> Option<&EdlEntity> {
+        let normalized = normalize_id(&self.namespace, id);
+        self.entities
+            .iter()
+            .flat_map(iter_entity)
+            .find(|entity| entity.qualified_id == normalized)
+    }
+
+    pub fn entities(&self) -> impl Iterator<Item = &EdlEntity> {
+        self.entities.iter().flat_map(iter_entity)
+    }
+}
+
+fn iter_entity(entity: &EdlEntity) -> Box<dyn Iterator<Item = &EdlEntity> + '_> {
+    Box::new(std::iter::once(entity).chain(entity.children.iter().flat_map(iter_entity)))
+}
+
+impl EdlEntity {
+    pub fn component(&self, name: &str) -> Option<&EdlComponent> {
+        self.components
+            .iter()
+            .find(|component| component.name == name)
+    }
+
+    pub fn has_class(&self, class: &str) -> bool {
+        self.classes.iter().any(|candidate| candidate == class)
+    }
+}
+
+fn normalize_id(namespace: &str, reference: &str) -> String {
+    if let Some((ns, rest)) = reference.split_once("::") {
+        format!("{ns}:{rest}")
+    } else if reference.contains(':') {
+        reference.to_string()
+    } else {
+        format!("{namespace}:{reference}")
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Node {
+    tag: String,
+    attributes: BTreeMap<String, String>,
+    children: Vec<Node>,
+    span: Span,
+}
+
+fn strip_comments(source: &str) -> String {
+    let mut output = String::with_capacity(source.len());
+    let mut rest = source;
+    while let Some(start) = rest.find("<!--") {
+        output.push_str(&rest[..start]);
+        let comment = &rest[start..];
+        if let Some(end) = comment[4..].find("-->") {
+            let total = start + 4 + end + 3;
+            for byte in rest.as_bytes()[start..total].iter().copied() {
+                output.push(if byte == b'\n' { '\n' } else { ' ' });
+            }
+            rest = &rest[total..];
+        } else {
+            for byte in rest.as_bytes()[start..].iter().copied() {
+                output.push(if byte == b'\n' { '\n' } else { ' ' });
+            }
+            return output;
+        }
+    }
+    output.push_str(rest);
+    output
+}
+
+fn find_tag_end(text: &str) -> Option<usize> {
+    let mut quote = None;
+    for (index, character) in text.char_indices() {
+        match character {
+            '"' | '\'' => {
+                if quote == Some(character) {
+                    quote = None;
+                } else if quote.is_none() {
+                    quote = Some(character);
+                }
+            }
+            '>' if quote.is_none() => return Some(index),
+            _ => {}
+        }
+    }
+    None
+}
+
+fn parse_attributes(text: &str) -> Result<BTreeMap<String, String>, String> {
+    let mut attributes = BTreeMap::new();
+    let mut rest = text.trim();
+    while !rest.is_empty() {
+        let Some(equals) = rest.find('=') else {
+            return Err(format!("atributo sem '=': {rest}"));
+        };
+        let key = rest[..equals].trim();
+        if key.is_empty() || key.chars().any(char::is_whitespace) {
+            return Err(format!("nome de atributo inválido: '{key}'"));
+        }
+        rest = rest[equals + 1..].trim_start();
+        let Some(quote) = rest
+            .chars()
+            .next()
+            .filter(|character| matches!(character, '"' | '\''))
+        else {
+            return Err(format!("valor do atributo '{key}' deve estar entre aspas"));
+        };
+        let after_quote = &rest[1..];
+        let Some(end) = after_quote.find(quote) else {
+            return Err(format!("valor do atributo '{key}' não terminado"));
+        };
+        attributes.insert(key.to_string(), after_quote[..end].to_string());
+        rest = after_quote[end + 1..].trim_start();
+    }
+    Ok(attributes)
+}
+
+struct Parser<'a> {
+    source: &'a str,
+    position: usize,
+    map: SourceMap,
+}
+
+impl<'a> Parser<'a> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            position: 0,
+            map: SourceMap::new(source),
+        }
+    }
+
+    fn error(&self, start: usize, end: usize, message: impl Into<String>) -> Diagnostic {
+        Diagnostic::syntax(self.map.span(start, end), message)
+    }
+
+    fn skip_whitespace(&mut self) {
+        while let Some(character) = self.source[self.position..].chars().next() {
+            if !character.is_whitespace() {
+                break;
+            }
+            self.position += character.len_utf8();
+        }
+    }
+
+    fn parse_nodes(&mut self, closing: Option<&str>) -> Result<Vec<Node>, Diagnostic> {
+        let mut nodes = Vec::new();
+        loop {
+            self.skip_whitespace();
+            if self.position >= self.source.len() {
+                return match closing {
+                    Some(tag) => Err(self.error(
+                        self.position,
+                        self.position,
+                        format!("tag </{tag}> não encontrada"),
+                    )),
+                    None => Ok(nodes),
+                };
+            }
+            let rest = &self.source[self.position..];
+            if rest.starts_with("</") {
+                let start = self.position;
+                let Some(end) = rest.find('>') else {
+                    return Err(self.error(start, start + 2, "tag de fechamento sem '>'"));
+                };
+                let tag = rest[2..end].trim();
+                self.position += end + 1;
+                return match closing {
+                    Some(expected) if expected == tag => Ok(nodes),
+                    Some(expected) => Err(self.error(
+                        start,
+                        self.position,
+                        format!("esperado </{expected}>, encontrado </{tag}>"),
+                    )),
+                    None => Err(self.error(
+                        start,
+                        self.position,
+                        format!("fechamento </{tag}> sem abertura"),
+                    )),
+                };
+            }
+            if !rest.starts_with('<') {
+                let start = self.position;
+                let end = rest
+                    .find('<')
+                    .map_or(self.source.len(), |index| start + index);
+                let text = self.source[start..end].trim();
+                if !text.is_empty() {
+                    return Err(self.error(start, end, "texto solto não é permitido em EDL"));
+                }
+                self.position = end;
+                continue;
+            }
+
+            let start = self.position;
+            let Some(relative_end) = find_tag_end(rest) else {
+                return Err(self.error(start, self.source.len(), "tag sem '>'"));
+            };
+            let tag_end = start + relative_end;
+            let inner = &self.source[start + 1..tag_end];
+            self.position = tag_end + 1;
+            let self_closing = inner.trim_end().ends_with('/');
+            let inner = inner.trim_end().trim_end_matches('/').trim();
+            let (tag, attribute_text) = match inner.find(char::is_whitespace) {
+                Some(index) => (&inner[..index], &inner[index..]),
+                None => (inner, ""),
+            };
+            if tag.is_empty() {
+                return Err(self.error(start, tag_end, "tag vazia"));
+            }
+            let attributes = parse_attributes(attribute_text)
+                .map_err(|message| self.error(start, tag_end, message))?;
+            let children = if self_closing {
+                Vec::new()
+            } else {
+                self.parse_nodes(Some(tag))?
+            };
+            nodes.push(Node {
+                tag: tag.to_string(),
+                attributes,
+                children,
+                span: self.map.span(start, self.position),
+            });
+        }
+    }
+}
+
+fn parse_entity(
+    node: &Node,
+    namespace: &str,
+    seen: &mut BTreeSet<String>,
+) -> Result<EdlEntity, Diagnostic> {
+    let id = node
+        .attributes
+        .get("id")
+        .filter(|id| !id.is_empty())
+        .ok_or_else(|| Diagnostic::syntax(node.span, "<entity> sem id"))?;
+    let qualified_id = normalize_id(namespace, id);
+    if !seen.insert(qualified_id.clone()) {
+        return Err(Diagnostic::validation(
+            node.span,
+            format!("entity duplicada: {qualified_id}"),
+        ));
+    }
+    let classes = node
+        .attributes
+        .get("class")
+        .map(|classes| classes.split_whitespace().map(str::to_string).collect())
+        .unwrap_or_default();
+    let mut components = Vec::new();
+    let mut children = Vec::new();
+    let mut component_names = BTreeSet::new();
+    for child in &node.children {
+        match child.tag.as_str() {
+            "component" => {
+                let name = child
+                    .attributes
+                    .get("name")
+                    .filter(|name| !name.is_empty())
+                    .ok_or_else(|| Diagnostic::syntax(child.span, "<component> sem name"))?;
+                if !component_names.insert(name.clone()) {
+                    return Err(Diagnostic::validation(
+                        child.span,
+                        format!("componente '{name}' repetido em '{qualified_id}'"),
+                    ));
+                }
+                let mut attributes = child.attributes.clone();
+                attributes.remove("name");
+                components.push(EdlComponent {
+                    name: name.clone(),
+                    attributes,
+                    span: child.span,
+                });
+            }
+            "entity" => children.push(parse_entity(child, namespace, seen)?),
+            other => {
+                return Err(Diagnostic::syntax(
+                    child.span,
+                    format!("tag <{other}> não permitida dentro de <entity>"),
+                ));
+            }
+        }
+    }
+    let mut attributes = node.attributes.clone();
+    for key in ["id", "class"] {
+        attributes.remove(key);
+    }
+    Ok(EdlEntity {
+        id: id.clone(),
+        qualified_id,
+        classes,
+        attributes,
+        components,
+        children,
+        span: node.span,
+    })
+}
+
+fn parse_document(source: &str) -> Result<EdlDocument, Diagnostic> {
+    let cleaned = strip_comments(source);
+    let mut parser = Parser::new(&cleaned);
+    let nodes = parser.parse_nodes(None)?;
+    if nodes.len() != 1 {
+        return Err(Diagnostic::syntax(
+            parser.map.span(0, cleaned.len()),
+            "EDL deve ter exatamente uma raiz <edl>",
+        ));
+    }
+    let root = &nodes[0];
+    if root.tag != "edl" {
+        return Err(Diagnostic::syntax(
+            root.span,
+            format!("raiz esperada <edl>, encontrada <{}>", root.tag),
+        ));
+    }
+    let version = root
+        .attributes
+        .get("version")
+        .ok_or_else(|| Diagnostic::syntax(root.span, "<edl> sem version"))?
+        .parse::<u32>()
+        .map_err(|_| Diagnostic::syntax(root.span, "version inválida em <edl>"))?;
+    if version != 1 {
+        return Err(Diagnostic::syntax(
+            root.span,
+            format!("versão EDL não suportada: {version} (esperado 1)"),
+        ));
+    }
+    let namespace = root
+        .attributes
+        .get("namespace")
+        .cloned()
+        .unwrap_or_else(|| "core".to_string());
+    if namespace.is_empty() {
+        return Err(Diagnostic::syntax(root.span, "namespace vazio"));
+    }
+
+    let mut meta = Vec::new();
+    let mut requires = Vec::new();
+    let mut entities = Vec::new();
+    let mut seen = BTreeSet::new();
+    let mut has_body = false;
+
+    for child in &root.children {
+        match child.tag.as_str() {
+            "header" => {
+                for item in &child.children {
+                    match item.tag.as_str() {
+                        "meta" => {
+                            let name = item
+                                .attributes
+                                .get("name")
+                                .filter(|name| !name.is_empty())
+                                .ok_or_else(|| Diagnostic::syntax(item.span, "<meta> sem name"))?;
+                            meta.push(EdlMeta {
+                                name: name.clone(),
+                                value: item.attributes.get("value").cloned(),
+                                span: item.span,
+                            });
+                        }
+                        "require" => {
+                            let namespace = item
+                                .attributes
+                                .get("namespace")
+                                .filter(|namespace| !namespace.is_empty())
+                                .ok_or_else(|| {
+                                    Diagnostic::syntax(item.span, "<require> sem namespace")
+                                })?;
+                            requires.push(namespace.clone());
+                        }
+                        other => {
+                            return Err(Diagnostic::syntax(
+                                item.span,
+                                format!("tag <{other}> não permitida em <header>"),
+                            ));
+                        }
+                    }
+                }
+            }
+            "body" => {
+                if has_body {
+                    return Err(Diagnostic::syntax(child.span, "<body> repetido"));
+                }
+                has_body = true;
+                for item in &child.children {
+                    if item.tag != "entity" {
+                        return Err(Diagnostic::syntax(
+                            item.span,
+                            format!("tag <{}> não permitida em <body>", item.tag),
+                        ));
+                    }
+                    entities.push(parse_entity(item, &namespace, &mut seen)?);
+                }
+            }
+            other => {
+                return Err(Diagnostic::syntax(
+                    child.span,
+                    format!("tag <{other}> não permitida em <edl>"),
+                ));
+            }
+        }
+    }
+    if !has_body {
+        return Err(Diagnostic::syntax(root.span, "EDL sem <body>"));
+    }
+
+    Ok(EdlDocument {
+        version,
+        namespace,
+        meta,
+        requires,
+        entities,
+    })
+}
+
+/// Parses and validates an EDL document.
+pub fn parse_edl(source: &str) -> Result<EdlDocument, Diagnostic> {
+    let document = parse_document(source)?;
+    validate_edl(&document)?;
+    Ok(document)
+}
+
+/// Validates uniqueness and cross-references that do not depend on external files.
+pub fn validate_edl(document: &EdlDocument) -> Result<(), Diagnostic> {
+    let mut ids = BTreeSet::new();
+    for entity in document.entities() {
+        if !ids.insert(entity.qualified_id.clone()) {
+            return Err(Diagnostic::validation(
+                entity.span,
+                format!("entity duplicada: {}", entity.qualified_id),
+            ));
+        }
+        if entity.qualified_id.ends_with(':') {
+            return Err(Diagnostic::validation(
+                entity.span,
+                format!("id de entity inválido: {}", entity.qualified_id),
+            ));
+        }
+    }
+    Ok(())
+}
