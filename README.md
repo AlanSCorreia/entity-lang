@@ -132,6 +132,7 @@ module bandit {
 
 - [`docs/language-spec.md`](docs/language-spec.md) — sintaxe e semântica de EDL, ESL e EBL.
 - [`docs/bevy-integration.md`](docs/bevy-integration.md) — plugin, loaders e status.
+- [`docs/roadmap.md`](docs/roadmap.md) — runtime ECS, ferramentas e estabilização.
 - [`docs/migration-from-voxel-craft.md`](docs/migration-from-voxel-craft.md) — o que foi portado e o que mudou.
 
 ## CI local
