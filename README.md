@@ -134,6 +134,14 @@ module bandit {
 - [`docs/bevy-integration.md`](docs/bevy-integration.md) — plugin, loaders e status.
 - [`docs/migration-from-voxel-craft.md`](docs/migration-from-voxel-craft.md) — o que foi portado e o que mudou.
 
+## CI local
+
+```bash
+./tools/ci.sh
+```
+
+O script roda `fmt`, `clippy`, testes do workspace e `check` do exemplo Bevy.
+
 ## Licença
 
 MIT. Veja [`LICENSE`](LICENSE).
