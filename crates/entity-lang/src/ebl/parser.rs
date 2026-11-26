@@ -711,10 +711,15 @@ impl Parser {
     }
 
     fn parse_unary(&mut self) -> Result<Expr, Diagnostic> {
-        if self.eat_word("not") || matches!(self.peek(), TokenKind::Bang) {
-            if matches!(self.peek(), TokenKind::Bang) {
-                self.advance();
-            }
+        if self.eat_word("not") {
+            let value = self.parse_unary()?;
+            return Ok(Expr::Unary {
+                op: UnaryOp::Not,
+                value: Box::new(value),
+            });
+        }
+        if matches!(self.peek(), TokenKind::Bang) {
+            self.advance();
             let value = self.parse_unary()?;
             return Ok(Expr::Unary {
                 op: UnaryOp::Not,
