@@ -22,6 +22,7 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 ```
 
 - A raiz é `<edl version="1" namespace="...">`.
+- `version` é obrigatório e deve ser igual a `SCHEMA_VERSION` (atualmente `1`).
 - `namespace` qualifica IDs (`core:player`); quando omitido, usa `core`.
 - `header` é opcional; `meta` e `require` vivem nele.
 - `body` contém `entity`.
@@ -36,6 +37,8 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 ### Domínios
 
 ```css
+@version 1;
+
 @domain stats;
 
 entity.actor { health: 100; speed: 4.5 units/s; }
@@ -47,6 +50,7 @@ entity.actor { tint: "#ffcc00"; }
 #core::player { tint: "#00ff00"; }
 ```
 
+- `@version 1;` é opcional; sem cabeçalho, o documento assume a versão atual.
 - Regras só podem aparecer depois de um `@domain`.
 - Domínios aceitos: `stats` e `visual`.
 - `stats` resolve números por `(base + soma(adds)) * produto(multiplies)`.
@@ -61,6 +65,8 @@ entity.actor { tint: "#ffcc00"; }
 
 ```text
 module bandit {
+  version 1;
+
   memory {
     last_seen: Position?
     alert: u8 = 0
@@ -87,6 +93,8 @@ module bandit {
 
 ### Itens de módulo
 
+- `version 1;` opcional, antes dos demais itens; sem cabeçalho, assume a versão
+  atual.
 - `memory { campo: Tipo [= expr] }`
 - `sense nome(param: valor, ...)`
 - `state nome [(default)] { ... }`
@@ -131,6 +139,36 @@ module bandit {
 
 ## Runtime
 
-Esta versão entrega AST e validação. O runtime de comportamento (disparo de eventos,
-timers, transações e efeitos) é responsabilidade do jogo ou de uma versão futura do
-crate.
+A versão atual inclui o módulo `entity_lang::runtime`, um interpretador EBL
+determinístico e independente de engine:
+
+- ticks inteiros; `s`/`ms` são convertidos para ticks com `ceil`;
+- scheduler em ordem de declaração, com eventos `pre`/`post` e prioridade;
+- máquina de estados com `on enter`/`on exit`;
+- timers `every`/`after` escopados ao state;
+- memória por instância e hook de persistência (`memory`/`restore_memory`);
+- transações com rollback em `HostError`;
+- orçamento de instruções por tick;
+- comandos (`Action`, `Set`, `Emit`) aplicados pelo host depois do commit.
+
+Sem `phase`, um handler de evento roda em `pre`. `every` dispara no máximo uma vez
+por tick; `after` com guard falso continua vencido e tenta de novo. Uma transição
+interrompe os itens restantes do state e os timers de módulo do tick; o novo state
+começa a ser avaliado no tick seguinte. Em erro, o tick inteiro é revertido.
+
+O contrato completo de `BehaviorHost`, ordem do tick, transações e limitações está
+em [`runtime.md`](runtime.md).
+
+## Diagnósticos
+
+Parsers e validadores retornam `Diagnostic { kind, message, span }`. O `Span`
+contém o intervalo de bytes e a linha/coluna 1-based do início.
+
+- EDL aponta a tag, atributo ou entidade que falhou.
+- ESL aponta o seletor, a regra ou a declaração específica.
+- EBL aponta o token, statement, state ou timer que falhou.
+- Erros de validação de símbolos usam o statement que contém o símbolo.
+- O runtime usa `RuntimeError` com `Span` para host/type/budget; `InvalidModule`
+  carrega `Option<Span>` quando há um ponto de origem.
+- O formatter e a CLI propagam o diagnóstico no formato
+  `caminho: linha:coluna: mensagem`.

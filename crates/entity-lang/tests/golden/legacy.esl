@@ -1,0 +1,4 @@
+@domain stats;
+entity.actor {
+health: 10;
+}

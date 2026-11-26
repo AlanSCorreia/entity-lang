@@ -90,6 +90,31 @@ module combat {
 }
 
 #[test]
+fn version_header_defaults_and_is_validated() {
+    let default = parse_ebl("module m { }").expect("EBL");
+    assert_eq!(default.version, entity_lang::SCHEMA_VERSION);
+
+    let versioned = parse_ebl("module m { version 1; }").expect("EBL versionado");
+    assert_eq!(versioned.version, entity_lang::SCHEMA_VERSION);
+
+    assert!(parse_ebl("module m { version 2; }").is_err());
+    assert!(parse_ebl("module m { version 1.5; }").is_err());
+    assert!(parse_ebl("module m { on x() {} version 1; }").is_err());
+    assert!(parse_ebl("module m { version 1; version 1; }").is_err());
+}
+
+#[test]
+fn validation_errors_point_to_the_expression_statement() {
+    let source = "module m {\n  on x() {\n    actor.grant(BAD::value)\n  }\n}\n";
+    let module = parse_ebl(source).expect("module base");
+    let mut catalog = SymbolCatalog::new();
+    catalog.register_namespace("KNOWN");
+    let error = validate_ebl(&module, &catalog).expect_err("símbolo inválido");
+    assert_eq!(error.span.line, 3);
+    assert_eq!(error.span.column, 5);
+}
+
+#[test]
 fn symbol_catalog_validates_namespaces_and_values() {
     let mut catalog = SymbolCatalog::new();
     catalog
@@ -110,6 +135,24 @@ fn accepts_custom_symbols() {
     let source = r#"module m { on x() { actor.grant(SKILL::custom("mod:alchemy")) } }"#;
     let module = parse_ebl(source).expect("custom symbol");
     assert!(module.handlers[0].body.statements.len() == 1);
+}
+
+#[test]
+fn number_at_line_end_does_not_consume_next_identifier_as_unit() {
+    let source = r#"
+module m {
+  memory {
+    first: u8 = 0
+    second: u8 = 1
+  }
+}
+"#;
+    let module = parse_ebl(source).expect("números no fim da linha");
+    assert_eq!(module.memories[0].fields.len(), 2);
+    match &module.memories[0].fields[0].default {
+        Some(entity_lang::ebl::Expr::Number { unit, .. }) => assert!(unit.is_none()),
+        other => panic!("default inesperado: {other:?}"),
+    }
 }
 
 #[test]

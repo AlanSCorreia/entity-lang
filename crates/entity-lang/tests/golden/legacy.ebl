@@ -1,0 +1,4 @@
+module legacy {
+state idle (default) {
+}
+}

@@ -201,9 +201,19 @@ pub struct EslContext<'a> {
     pub attributes: &'a BTreeMap<String, String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Default)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EslStylesheet {
+    pub version: u32,
     pub blocks: Vec<EslDomainBlock>,
+}
+
+impl Default for EslStylesheet {
+    fn default() -> Self {
+        Self {
+            version: crate::version::SCHEMA_VERSION,
+            blocks: Vec::new(),
+        }
+    }
 }
 
 impl EslStylesheet {
@@ -320,7 +330,7 @@ fn strip_comments(source: &str) -> String {
     output
 }
 
-fn split_declarations(body: &str) -> Vec<&str> {
+fn split_declarations(body: &str) -> Vec<(usize, usize)> {
     let mut declarations = Vec::new();
     let mut start = 0usize;
     let mut quote = None;
@@ -334,13 +344,13 @@ fn split_declarations(body: &str) -> Vec<&str> {
                 }
             }
             ';' if quote.is_none() => {
-                declarations.push(&body[start..index]);
+                declarations.push((start, index));
                 start = index + 1;
             }
             _ => {}
         }
     }
-    declarations.push(&body[start..]);
+    declarations.push((start, body.len()));
     declarations
 }
 
@@ -625,6 +635,7 @@ impl<'a> Parser<'a> {
     }
 
     fn parse(mut self) -> Result<EslStylesheet, Diagnostic> {
+        let mut version = None;
         let mut blocks = Vec::new();
         loop {
             self.skip_whitespace();
@@ -635,6 +646,39 @@ impl<'a> Parser<'a> {
                 let start = self.position;
                 self.position += 1;
                 let (word, word_end) = take_word(self.source, self.position);
+                self.position = word_end;
+                if word == "version" {
+                    if version.is_some() {
+                        return Err(self.error(start, word_end, "version duplicada"));
+                    }
+                    if !blocks.is_empty() {
+                        return Err(self.error(
+                            start,
+                            word_end,
+                            "version deve vir antes das regras",
+                        ));
+                    }
+                    self.skip_whitespace();
+                    let (value_text, value_end) = take_word(self.source, self.position);
+                    let value: u32 = value_text
+                        .parse()
+                        .map_err(|_| self.error(self.position, value_end, "versão ESL inválida"))?;
+                    self.position = value_end;
+                    self.skip_whitespace();
+                    self.expect_char(';', start)?;
+                    if value != crate::version::SCHEMA_VERSION {
+                        return Err(self.error(
+                            start,
+                            value_end,
+                            format!(
+                                "versão ESL não suportada: {value} (esperado {})",
+                                crate::version::SCHEMA_VERSION
+                            ),
+                        ));
+                    }
+                    version = Some(value);
+                    continue;
+                }
                 if word != "domain" {
                     return Err(self.error(
                         start,
@@ -642,7 +686,6 @@ impl<'a> Parser<'a> {
                         format!("at-rule desconhecida: @{word}"),
                     ));
                 }
-                self.position = word_end;
                 self.skip_whitespace();
                 let (domain_name, domain_end) = take_word(self.source, self.position);
                 let Some(domain) = EslDomain::parse(domain_name) else {
@@ -672,7 +715,10 @@ impl<'a> Parser<'a> {
                 block.rules.push(rule);
             }
         }
-        Ok(EslStylesheet { blocks })
+        Ok(EslStylesheet {
+            version: version.unwrap_or(crate::version::SCHEMA_VERSION),
+            blocks,
+        })
     }
 
     fn expect_char(&mut self, expected: char, start: usize) -> Result<(), Diagnostic> {
@@ -702,23 +748,31 @@ impl<'a> Parser<'a> {
         let body = &self.source[open + 1..close];
         self.position = close + 1;
         let mut declarations = Vec::new();
-        for raw in split_declarations(body) {
-            let raw = raw.trim();
-            if raw.is_empty() {
+        for (start, end) in split_declarations(body) {
+            let raw = &body[start..end];
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
                 continue;
             }
-            let Some((property, value)) = split_once_outside_quotes(raw, ':') else {
-                return Err(self.error(open, close, format!("declaração sem ':': {raw}")));
+            let leading = raw.len() - raw.trim_start().len();
+            let declaration_start = open + 1 + start + leading;
+            let declaration_end = declaration_start + trimmed.len();
+            let span = self.map.span(declaration_start, declaration_end);
+            let Some((property, value)) = split_once_outside_quotes(trimmed, ':') else {
+                return Err(Diagnostic::syntax(
+                    span,
+                    format!("declaração sem ':': {trimmed}"),
+                ));
             };
             let property = property.trim();
             if property.is_empty() {
-                return Err(self.error(open, close, "propriedade vazia"));
+                return Err(Diagnostic::syntax(span, "propriedade vazia"));
             }
-            let value = parse_value(value).map_err(|message| self.error(open, close, message))?;
+            let value = parse_value(value).map_err(|message| Diagnostic::syntax(span, message))?;
             declarations.push(EslDeclaration {
                 property: property.to_string(),
                 value,
-                span: self.map.span(open, close),
+                span,
             });
         }
         if declarations.is_empty() {

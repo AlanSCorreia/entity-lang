@@ -167,7 +167,12 @@ fn parse_attributes(text: &str) -> Result<BTreeMap<String, String>, String> {
         let Some(end) = after_quote.find(quote) else {
             return Err(format!("valor do atributo '{key}' não terminado"));
         };
-        attributes.insert(key.to_string(), after_quote[..end].to_string());
+        if attributes
+            .insert(key.to_string(), after_quote[..end].to_string())
+            .is_some()
+        {
+            return Err(format!("atributo duplicado: {key}"));
+        }
         rest = after_quote[end + 1..].trim_start();
     }
     Ok(attributes)
@@ -377,10 +382,13 @@ fn parse_document(source: &str) -> Result<EdlDocument, Diagnostic> {
         .ok_or_else(|| Diagnostic::syntax(root.span, "<edl> sem version"))?
         .parse::<u32>()
         .map_err(|_| Diagnostic::syntax(root.span, "version inválida em <edl>"))?;
-    if version != 1 {
+    if version != crate::version::SCHEMA_VERSION {
         return Err(Diagnostic::syntax(
             root.span,
-            format!("versão EDL não suportada: {version} (esperado 1)"),
+            format!(
+                "versão EDL não suportada: {version} (esperado {})",
+                crate::version::SCHEMA_VERSION
+            ),
         ));
     }
     let namespace = root

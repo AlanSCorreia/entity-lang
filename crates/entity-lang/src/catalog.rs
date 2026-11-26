@@ -48,4 +48,15 @@ impl SymbolCatalog {
     pub fn namespaces(&self) -> impl Iterator<Item = &str> {
         self.namespaces.keys().map(String::as_str)
     }
+
+    /// Returns the closed value set for `namespace`, when one was registered.
+    ///
+    /// Open namespaces (`register_namespace`) and unknown namespaces return
+    /// `None`, because their values cannot be enumerated.
+    pub fn values(&self, namespace: &str) -> Option<impl Iterator<Item = &str>> {
+        self.namespaces
+            .get(namespace)
+            .and_then(|values| values.as_ref())
+            .map(|values| values.iter().map(String::as_str))
+    }
 }

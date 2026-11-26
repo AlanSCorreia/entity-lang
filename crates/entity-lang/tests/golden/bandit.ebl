@@ -1,0 +1,41 @@
+module golden {
+version 1;
+memory {
+last_seen: Position?
+alert: u8 = 0
+}
+sense sight(range: 20.0 blocks, fov: 120deg)
+state patrol (default) {
+when sight.sees(player) -> combat
+every 1.0s {
+wander(around: spawn, radius: 12.0 blocks)
+}
+}
+state combat {
+on enter {
+last_seen = player.position
+}
+when target? and target.distance <= self.weapon_reach {
+attack(target)
+} else when target? {
+chase(target, speed: 1.15 blocks/s)
+}
+after 5.0s when not sight.sees(player) -> search
+}
+state search {
+after 8.0s -> patrol
+}
+on damage_taken(hit: DamageEvent) priority: high phase: pre -> DamageResult {
+if hit.target.has(STATUS::shielded) {
+return hit.modify(amount: hit.amount * 0.5)
+}
+hit
+}
+on craft() {
+transaction when actor.skill(SKILL::smithing) >= 15 {
+actor.grant(ITEM::iron_ingot)
+} else {
+actor.notify("Ingredientes insuficientes")
+}
+}
+}

@@ -300,14 +300,20 @@ fn lex_number(rest: &str) -> Result<(f32, Option<String>, usize), String> {
     }
 
     // Unit separated by whitespace: `20.0 blocks`, `1.15 blocks/s`.
+    // Never cross a line break here: a number at the end of a field must not
+    // consume the identifier of the next line as its unit.
     let mut cursor = end;
+    let mut crossed_line = false;
     while let Some(character) = rest[cursor..].chars().next() {
         if !character.is_whitespace() {
             break;
         }
+        if matches!(character, '\n' | '\r') {
+            crossed_line = true;
+        }
         cursor += character.len_utf8();
     }
-    if cursor == end {
+    if cursor == end || crossed_line {
         return Ok((value, None, end));
     }
     let Some(character) = rest[cursor..].chars().next() else {

@@ -32,6 +32,23 @@ fn parses_entities_components_and_namespace() {
 }
 
 #[test]
+fn requires_explicit_version_and_rejects_duplicates() {
+    let missing = parse_edl("<edl namespace=\"core\"><body /></edl>")
+        .expect_err("EDL sem version deve falhar");
+    assert!(missing.message.contains("sem version"));
+
+    let document =
+        parse_edl("<edl version=\"1\" namespace=\"core\"><body /></edl>").expect("EDL versionado");
+    assert_eq!(document.version, entity_lang::SCHEMA_VERSION);
+
+    let unsupported = "<edl version=\"2\" namespace=\"core\"><body /></edl>";
+    assert!(parse_edl(unsupported).is_err());
+
+    let duplicate = "<edl version=\"1\" version=\"1\" namespace=\"core\"><body /></edl>";
+    assert!(parse_edl(duplicate).is_err());
+}
+
+#[test]
 fn rejects_duplicate_entity_and_unknown_root() {
     let duplicate = r#"
     <edl version="1" namespace="core"><body>

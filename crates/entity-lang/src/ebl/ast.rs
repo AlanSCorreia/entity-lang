@@ -4,6 +4,7 @@ use crate::span::Span;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct EblModule {
+    pub version: u32,
     pub id: String,
     pub memories: Vec<MemoryBlock>,
     pub senses: Vec<SenseDecl>,
@@ -177,7 +178,10 @@ pub enum Stmt {
         else_block: Option<Block>,
         span: Span,
     },
-    Expr(Expr),
+    Expr {
+        expr: Expr,
+        span: Span,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]

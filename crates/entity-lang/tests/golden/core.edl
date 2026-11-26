@@ -1,0 +1,18 @@
+<edl version="1" namespace="golden">
+<header>
+<meta name="title" value="Golden" />
+<require namespace="core" />
+</header>
+<body>
+<entity id="player" class="actor player">
+<component name="health" max="100" />
+<component name="inventory" slots="6" />
+</entity>
+<entity id="bandit" class="actor hostile">
+<component name="health" max="20" />
+<entity id="bandit_child" class="minion">
+<component name="health" max="5" />
+</entity>
+</entity>
+</body>
+</edl>

@@ -24,6 +24,20 @@ fn catalog_validates_namespaces_and_values() {
     assert!(catalog.allows_value("STATUS", "anything"));
     assert!(catalog.allows_value("SKILL", "woodcutting"));
     assert!(!catalog.allows_value("SKILL", "alchemy"));
+    assert_eq!(
+        catalog
+            .values("SKILL")
+            .expect("valores")
+            .collect::<Vec<_>>(),
+        ["smithing", "woodcutting"]
+    );
+    assert!(catalog.values("STATUS").is_none());
+    assert!(catalog.values("UNKNOWN").is_none());
+}
+
+#[test]
+fn schema_version_is_exposed() {
+    assert_eq!(entity_lang::SCHEMA_VERSION, 1);
 }
 
 #[test]

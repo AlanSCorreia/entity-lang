@@ -8,17 +8,29 @@
 //! - **EBL** (`.ebl`): behavior modules with states, events, timers and transactions.
 
 pub mod catalog;
+pub mod completion;
 pub mod ebl;
 pub mod edl;
 pub mod error;
 pub mod esl;
+pub mod format;
 pub mod interner;
+pub mod runtime;
 pub mod span;
+pub mod version;
 
 pub use catalog::SymbolCatalog;
+pub use completion::{completions, symbol_context, Completion, SymbolContext};
 pub use ebl::{parse_ebl, validate_ebl, EblModule};
 pub use edl::{parse_edl, EdlDocument};
 pub use error::{Diagnostic, ErrorKind};
 pub use esl::{parse_esl, EslContext, EslDomain, EslStylesheet, EslValue};
+pub use format::{format_ebl, format_edl, format_esl, format_source, Language};
 pub use interner::{SymbolId, SymbolInterner};
+pub use runtime::{
+    BehaviorHost, Command, CommandBuffer, CostProfile, EntityId, Event, HandlerCost, HandlerReport,
+    Instance, Runtime, TickConfig, TickReport, TimerKind, TraceEvent, Transition, TransitionReason,
+    Value,
+};
 pub use span::Span;
+pub use version::SCHEMA_VERSION;

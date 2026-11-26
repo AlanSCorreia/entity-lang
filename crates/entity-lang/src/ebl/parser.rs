@@ -103,6 +103,7 @@ impl Parser {
             return Err(self.error("module sem id"));
         }
         self.expect(TokenKind::LBrace)?;
+        let mut version = None;
         let mut memories = Vec::new();
         let mut senses = Vec::new();
         let mut states = Vec::new();
@@ -113,6 +114,7 @@ impl Parser {
             if matches!(self.peek(), TokenKind::RBrace) {
                 let end = self.advance().span;
                 return Ok(EblModule {
+                    version: version.unwrap_or(crate::version::SCHEMA_VERSION),
                     id,
                     memories,
                     senses,
@@ -124,6 +126,37 @@ impl Parser {
             }
             if matches!(self.peek(), TokenKind::Eof) {
                 return Err(self.error("module sem '}'"));
+            }
+            if self.peek_is_word("version") {
+                if version.is_some() {
+                    return Err(self.error("version duplicada"));
+                }
+                if !memories.is_empty()
+                    || !senses.is_empty()
+                    || !states.is_empty()
+                    || !handlers.is_empty()
+                    || !timers.is_empty()
+                {
+                    return Err(self.error("version deve vir antes dos itens"));
+                }
+                self.advance();
+                let span = self.span();
+                let value = match self.advance().kind {
+                    TokenKind::Number { value, unit: None } => value,
+                    _ => return Err(Diagnostic::syntax(span, "version exige um número inteiro")),
+                };
+                if value.fract() != 0.0 || value != crate::version::SCHEMA_VERSION as f32 {
+                    return Err(Diagnostic::syntax(
+                        span,
+                        format!(
+                            "versão EBL não suportada: {value} (esperado {})",
+                            crate::version::SCHEMA_VERSION
+                        ),
+                    ));
+                }
+                version = Some(crate::version::SCHEMA_VERSION);
+                self.skip_semicolons();
+                continue;
             }
             if self.peek_is_word("memory") {
                 memories.push(self.parse_memory()?);
@@ -652,7 +685,10 @@ impl Parser {
             });
         }
         self.skip_semicolons();
-        Ok(Stmt::Expr(target))
+        Ok(Stmt::Expr {
+            expr: target,
+            span: start,
+        })
     }
 
     fn parse_if_after_keyword(&mut self, start: Span) -> Result<Stmt, Diagnostic> {

@@ -73,6 +73,33 @@ fn resolves_visual_by_specificity() {
 }
 
 #[test]
+fn version_header_defaults_and_is_validated() {
+    let default = parse_esl("@domain stats;\nentity { health: 1; }\n").expect("ESL");
+    assert_eq!(default.version, entity_lang::SCHEMA_VERSION);
+
+    let versioned =
+        parse_esl("@version 1;\n@domain stats;\nentity { health: 1; }\n").expect("ESL versionado");
+    assert_eq!(versioned.version, entity_lang::SCHEMA_VERSION);
+
+    assert!(parse_esl("@version 2;\n@domain stats;").is_err());
+    assert!(parse_esl("@domain stats;\n@version 1;").is_err());
+    assert!(parse_esl("@version 1;\n@version 1;").is_err());
+}
+
+#[test]
+fn declaration_spans_point_to_the_declaration() {
+    let sheet = parse_esl("@domain stats;\nentity {\n  health: 100;\n}\n").expect("ESL");
+    let rule = sheet.rules(EslDomain::Stats).next().expect("regra");
+    assert_eq!(rule.declarations[0].span.line, 3);
+    assert_eq!(rule.declarations[0].span.column, 3);
+
+    let error = parse_esl("@domain stats;\nentity {\n  health: 100;\n  speed: nope nope;\n}\n")
+        .expect_err("valor inválido");
+    assert_eq!(error.span.line, 4);
+    assert_eq!(error.span.column, 3);
+}
+
+#[test]
 fn rejects_modifier_in_visual_and_unknown_domain() {
     let visual_modifier = "@domain visual; entity { scale: *1.2; }";
     assert!(parse_esl(visual_modifier).is_err());

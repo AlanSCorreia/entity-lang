@@ -185,53 +185,65 @@ fn validate_block(block: &Block, catalog: &SymbolCatalog) -> Result<(), Diagnost
     for statement in &block.statements {
         match statement {
             Stmt::Let {
-                value, fallback, ..
+                value,
+                fallback,
+                span,
+                ..
             } => {
-                validate_expr(value, catalog, block.span)?;
+                validate_expr(value, catalog, *span)?;
                 if let Some(fallback) = fallback {
                     validate_block(fallback, catalog)?;
                 }
             }
-            Stmt::Assign { target, value, .. } => {
-                validate_expr(target, catalog, block.span)?;
-                validate_expr(value, catalog, block.span)?;
+            Stmt::Assign {
+                target,
+                value,
+                span,
+            } => {
+                validate_expr(target, catalog, *span)?;
+                validate_expr(value, catalog, *span)?;
             }
-            Stmt::Return { value, .. } => {
+            Stmt::Return { value, span } => {
                 if let Some(value) = value {
-                    validate_expr(value, catalog, block.span)?;
+                    validate_expr(value, catalog, *span)?;
                 }
             }
             Stmt::If {
                 condition,
                 then_block,
                 else_block,
-                ..
+                span,
             } => {
-                validate_expr(condition, catalog, block.span)?;
+                validate_expr(condition, catalog, *span)?;
                 validate_block(then_block, catalog)?;
                 if let Some(else_block) = else_block {
                     validate_block(else_block, catalog)?;
                 }
             }
-            Stmt::For { iterable, body, .. } => {
-                validate_expr(iterable, catalog, block.span)?;
+            Stmt::For {
+                iterable,
+                body,
+                span,
+                ..
+            } => {
+                validate_expr(iterable, catalog, *span)?;
                 validate_block(body, catalog)?;
             }
             Stmt::Transaction {
                 guard,
                 body,
                 else_block,
-                ..
+                span,
             } => {
                 if let Some(guard) = guard {
-                    validate_expr(guard, catalog, block.span)?;
+                    validate_expr(guard, catalog, *span)?;
                 }
                 validate_block(body, catalog)?;
                 if let Some(else_block) = else_block {
                     validate_block(else_block, catalog)?;
                 }
             }
-            Stmt::Expr(expr) => validate_expr(expr, catalog, block.span)?,
+            Stmt::Expr { expr, span } => validate_expr(expr, catalog, *span)?,
         }
     }
     Ok(())
