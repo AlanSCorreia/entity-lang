@@ -23,23 +23,47 @@ O núcleo não depende de Bevy. A integração fica no crate separado
 - Cascata ESL `(base + adds) * multipliers` no domínio `stats`.
 - Domínio `visual` separado, sem modificadores numéricos.
 - EBL estrutural com validação de estados, transições, timers e símbolos.
+- Runtime EBL determinístico: scheduler, estados, timers, eventos, memória,
+  transações, orçamento e replay.
 - Loaders de asset Bevy 0.20 para `.edl`, `.esl` e `.ebl`.
-- Exemplo Bevy que carrega os três formatos.
+- Adapter Bevy com `BehaviorInstance`, tick em `FixedUpdate`, eventos
+  `BehaviorEvent`/`BehaviorEmit`, mapeamento de efeitos via
+  `BehaviorEffectHandler` e catálogo de ações.
+- Exemplo Bevy que carrega os três formatos e exemplo headless `patrol`
+  (patrulha, combate e busca).
+- Formatter de layout para EDL/ESL/EBL e CLI `entity-lang-fmt` com `--check`.
+- Diagnósticos com spans em parsers, validação e runtime.
+- Autocomplete de `NAMESPACE::valor` (engine + CLI `entity-lang-complete`).
+- Trace opcional por módulo/handler (`TickConfig::trace`, `TickReport::trace`).
+- Perfil de custo por handler (`Instance::enable_profiling`, `CostProfile`).
+- Schema versionado (`SCHEMA_VERSION = 1`) com `version` no EBL, `@version` no
+  ESL e política de depreciação documentada.
+- Golden files EDL/ESL/EBL e testes de compatibilidade/format/idempotência.
+- Guias de modding e sandbox para conteúdo de terceiros.
+- Crates preparados para publicação (README/LICENSE por crate, metadados e
+  changelog).
 
 Fora do escopo desta versão:
 
-- Execução de comportamento (runtime de estados/eventos/timers).
-- Codegen, LSP, formatter e hot reload.
+- Codegen, LSP completo e hot reload.
 - Compatibilidade com VML/VSS/VAI/VSL antigos. O contrato é somente V2.
 
 ## Workspace
 
 ```text
 crates/
-  entity-lang/        # core: parsers, AST, validação, cascata
-  entity-lang-bevy/   # adapter Bevy 0.20: AssetLoader, Plugin, Registry
+  entity-lang/        # core: parsers, AST, validação, cascata, runtime EBL
+  entity-lang-bevy/   # adapter Bevy 0.20: AssetLoader, Plugin, BehaviorInstance, tick
 docs/
   language-spec.md
+  runtime.md
+  formatter.md
+  completion.md
+  versioning.md
+  golden-tests.md
+  modding.md
+  sandbox.md
+  publishing.md
   bevy-integration.md
   migration-from-voxel-craft.md
 ```
@@ -49,6 +73,9 @@ docs/
 ```bash
 cargo test --workspace
 cargo run -p entity-lang-bevy --example load_assets
+cargo run -p entity-lang-bevy --example patrol
+cargo run -p entity-lang --bin entity-lang-fmt -- --check crates/entity-lang-bevy/assets/*.ebl
+cargo run -p entity-lang --bin entity-lang-complete -- exemplo.ebl 42 --value SKILL::woodcutting
 ```
 
 Saída esperada do exemplo:
@@ -83,6 +110,28 @@ fn load(mut registry: ResMut<EntityLanguageRegistry>, assets: Res<AssetServer>) 
 O recurso `EntityLanguageStatus` passa de `Pending` para `Ready` ou `Failed`.
 Os assets ficam disponíveis em `Assets<EdlAsset>`, `Assets<EslAsset>` e
 `Assets<EblAsset>`.
+
+## Runtime EBL (core)
+
+O runtime é independente de Bevy e recebe leituras/efeitos por um
+`BehaviorHost`. Ações e escritas viram `Command` e são aplicadas depois do tick.
+
+```rust
+use entity_lang::runtime::{EntityId, Event, Runtime, TickConfig};
+
+let module = entity_lang::parse_ebl(source)?;
+let runtime = Runtime::new(TickConfig::default());
+let mut instance = runtime.spawn(&module, EntityId(1), &mut host)?;
+
+instance.send(Event::new("damage_taken").with_arg(5.0));
+let report = runtime.tick(&mut instance, &mut host)?;
+for command in report.commands {
+    host.apply(command);
+}
+```
+
+O contrato de `BehaviorHost`, ordem do tick, timers, transações e orçamento está
+em [`docs/runtime.md`](docs/runtime.md).
 
 ## Exemplos de sintaxe
 
@@ -131,8 +180,17 @@ module bandit {
 ## Documentação
 
 - [`docs/language-spec.md`](docs/language-spec.md) — sintaxe e semântica de EDL, ESL e EBL.
-- [`docs/bevy-integration.md`](docs/bevy-integration.md) — plugin, loaders e status.
-- [`docs/roadmap.md`](docs/roadmap.md) — runtime ECS, ferramentas e estabilização.
+- [`docs/runtime.md`](docs/runtime.md) — interpretador, host, tick, timers, transações e orçamento.
+- [`docs/formatter.md`](docs/formatter.md) — formatter de layout e CLI `entity-lang-fmt`.
+- [`docs/completion.md`](docs/completion.md) — autocomplete de `NAMESPACE::valor` e CLI `entity-lang-complete`.
+- [`docs/versioning.md`](docs/versioning.md) — schema, compatibilidade e depreciação.
+- [`docs/golden-tests.md`](docs/golden-tests.md) — fixtures canônicas e atualização de goldens.
+- [`docs/modding.md`](docs/modding.md) — autoria de mods com EDL/ESL/EBL.
+- [`docs/sandbox.md`](docs/sandbox.md) — modelo de ameaça e checklist de segurança.
+- [`docs/publishing.md`](docs/publishing.md) — checklist de release e publicação no crates.io.
+- [`CHANGELOG.md`](CHANGELOG.md) — histórico de versões.
+- [`docs/bevy-integration.md`](docs/bevy-integration.md) — plugin, loaders, `BehaviorInstance`, tick e `BehaviorBridge`.
+- [`docs/roadmap.md`](docs/roadmap.md) — próximas fases, ferramentas e estabilização.
 - [`docs/migration-from-voxel-craft.md`](docs/migration-from-voxel-craft.md) — o que foi portado e o que mudou.
 
 ## CI local

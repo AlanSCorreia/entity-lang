@@ -11,7 +11,7 @@ repository = "https://github.com/AlanSCorreia/entity-lang"
 authors = ["Alan S. Correia"]
 
 [workspace.dependencies]
-entity-lang = { path = "crates/entity-lang" }
+entity-lang = { path = "crates/entity-lang", version = "0.1.0" }
 bevy = { version = "0.20.1", default-features = false, features = ["bevy_asset", "bevy_log", "multi_threaded", "std"] }
 
 [profile.dev]

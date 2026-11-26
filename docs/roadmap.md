@@ -1,6 +1,6 @@
 # Roadmap
 
-## 0.1 — Fundação (atual)
+## 0.1 — Fundação (concluída)
 
 - [x] Workspace `entity-lang` + `entity-lang-bevy`.
 - [x] EDL: entidades, componentes, namespaces e validação.
@@ -11,39 +11,39 @@
 - [x] Exemplo Bevy carregando os três formatos.
 - [x] CI local (`./tools/ci.sh`).
 
-## 0.2 — Runtime ECS
+## 0.2 — Runtime ECS (concluída)
 
-- [ ] Interpretador de EBL com scheduler determinístico.
-- [ ] Disparo de eventos com prioridade/fase e resultado tipado.
-- [ ] Timers `every`/`after` com cancelamento por escopo de estado.
-- [ ] Máquina de estados com `on enter`/`on exit`.
-- [ ] Memória por entidade e persistência opcional.
-- [ ] Transações atômicas com rollback.
-- [ ] Orçamento de instruções por tick.
-- [ ] Testes de replay/determinismo.
+- [x] Interpretador de EBL com scheduler determinístico.
+- [x] Disparo de eventos com prioridade/fase e resultado tipado.
+- [x] Timers `every`/`after` com cancelamento por escopo de estado.
+- [x] Máquina de estados com `on enter`/`on exit`.
+- [x] Memória por entidade e persistência opcional.
+- [x] Transações atômicas com rollback.
+- [x] Orçamento de instruções por tick.
+- [x] Testes de replay/determinismo.
 
-## 0.3 — Integração Bevy de runtime
+## 0.3 — Integração Bevy de runtime (concluída)
 
-- [ ] Componente `BehaviorInstance` e sistemas de tick.
-- [ ] Eventos Bevy ↔ EBL.
-- [ ] Mapeamento de efeitos EBL para comandos/sistemas do jogo.
-- [ ] Catálogo de ações registrável pelo jogo.
-- [ ] Exemplo jogável mínimo (entidade que patrulha e reage).
+- [x] Componente `BehaviorInstance` e sistemas de tick.
+- [x] Eventos Bevy ↔ EBL.
+- [x] Mapeamento de efeitos EBL para comandos/sistemas do jogo.
+- [x] Catálogo de ações registrável pelo jogo.
+- [x] Exemplo jogável mínimo (entidade que patrulha e reage).
 
-## 0.4 — Ferramentas
+## 0.4 — Ferramentas (concluída)
 
-- [ ] Formatter EDL/ESL/EBL.
-- [ ] Diagnósticos com spans em todos os erros.
-- [ ] LSP/autocomplete de `NAMESPACE::valor`.
-- [ ] Trace por módulo/handler.
-- [ ] Perfil de custo por handler.
+- [x] Formatter EDL/ESL/EBL.
+- [x] Diagnósticos com spans em todos os erros.
+- [x] LSP/autocomplete de `NAMESPACE::valor` (engine + CLI; transporte LSP fica como integração futura).
+- [x] Trace por módulo/handler.
+- [x] Perfil de custo por handler.
 
-## 1.0 — Estabilização
+## 1.0 — Estabilização (em andamento)
 
-- [ ] Schema versionado e política de depreciação.
-- [ ] Golden files e testes de compatibilidade.
-- [ ] Documentação de modding e sandbox.
-- [ ] Publicação dos crates.
+- [x] Schema versionado e política de depreciação.
+- [x] Golden files e testes de compatibilidade.
+- [x] Documentação de modding e sandbox.
+- [ ] Publicação dos crates (metadados e dry-run do core prontos; upload real pendente de credenciais/crates.io).
 
 ## Fora de escopo
 
