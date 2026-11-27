@@ -17,6 +17,10 @@
 - ESL v2 ganha `@layer nome;` (ordem declarada, layers posteriores acima das
   anteriores, regras sem layer no topo) e `@cascade strict;` opt-in, que reporta
   empates de layer/especificidade como `AmbiguousCascade` nas APIs `try_*`.
+- Schema EDL v2 aceita `type="enum" values="a,b,c"`. A validação ESL agora
+  avalia expressões constantes, resolve custom properties com
+  `validate_esl_against_context` e checa cor, enum, referência de entidade e
+  faixa antes de aceitar a declaração.
 - AST: `EslRule` ganha `layer` e `EslStylesheet` ganha `layers`/`cascade`;
   `EslCascadePolicy` é exportado. Consumidores que constroem essas structs por
   literal precisam preencher os novos campos.

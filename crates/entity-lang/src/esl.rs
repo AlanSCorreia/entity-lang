@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use crate::error::Diagnostic;
 use crate::esl_eval::{EslEvalError, EslEvaluator};
-use crate::schema::{FieldSchema, FieldType, SchemaCatalog};
+use crate::schema::{FieldSchema, FieldScope, FieldType, SchemaCatalog};
 use crate::span::{SourceMap, Span};
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -1565,25 +1565,77 @@ pub fn validate_esl(stylesheet: &EslStylesheet) -> Result<(), Diagnostic> {
 ///   require a unit.
 /// - ESL numbers are `f32`; integers above 2^24 may lose precision before
 ///   validation.
+/// - Constant expressions are evaluated. In `visual`, values that need `var()`
+///   are deferred because static validation does not know the matched subject;
+///   in `stats` they are errors, since the value must be provably numeric. Use
+///   [`validate_esl_against_context`] for complete validation.
 ///
 /// # Errors
 ///
-/// Returns a [`Diagnostic`] at the declaration span for the first declaration
-/// that no matching schema field accepts.
-///
-/// Returns a [`Diagnostic`] at the declaration span for the first declaration
-/// that no matching schema field accepts.
+/// Returns a [`Diagnostic`] at the declaration span for evaluation failures or
+/// the first declaration that no matching schema field accepts.
 pub fn validate_esl_against(
     stylesheet: &EslStylesheet,
     schema: &SchemaCatalog,
 ) -> Result<(), Diagnostic> {
+    validate_esl_values(stylesheet, schema, &BTreeMap::new(), true)
+}
+
+/// Validates declarations against a schema using `context` for custom properties.
+///
+/// Expressions are evaluated with the cascaded custom properties visible to
+/// `context`, then checked for type, bounds, color, enum values and entity
+/// reference shape. Unlike [`validate_esl_against`], missing variables are an
+/// error because the context resolves them.
+///
+/// # Errors
+///
+/// Returns a [`Diagnostic`] at the declaration span for evaluation failures or
+/// the first declaration that no matching schema field accepts.
+pub fn validate_esl_against_context(
+    stylesheet: &EslStylesheet,
+    schema: &SchemaCatalog,
+    context: &EslContext<'_>,
+) -> Result<(), Diagnostic> {
+    let variables = stylesheet.custom_properties(context);
+    validate_esl_values(stylesheet, schema, &variables, false)
+}
+
+fn validate_esl_values(
+    stylesheet: &EslStylesheet,
+    schema: &SchemaCatalog,
+    variables: &BTreeMap<String, EslValue>,
+    allow_missing_variables: bool,
+) -> Result<(), Diagnostic> {
+    let evaluator = EslEvaluator::new(variables);
     for block in &stylesheet.blocks {
         for rule in &block.rules {
             for declaration in &rule.declarations {
                 if declaration.property.starts_with("--") {
                     continue;
                 }
-                validate_declaration(block.domain, declaration, schema)?;
+                let value = match &declaration.value {
+                    EslValue::Expression(expression) => match evaluator.evaluate(expression) {
+                        Ok(value) => value,
+                        Err(EslEvalError::VariableNotFound { .. })
+                            if allow_missing_variables && block.domain == EslDomain::Visual =>
+                        {
+                            // Visual values may depend on the matched subject;
+                            // static validation cannot know its custom properties.
+                            // Numeric stats are not deferred: their values must be
+                            // provably numeric, so callers use the context API.
+                            continue;
+                        }
+                        Err(error) => {
+                            return Err(Diagnostic::validation(
+                                declaration.span,
+                                error.to_string(),
+                            ));
+                        }
+                    },
+                    value => value.clone(),
+                };
+                validate_declaration(block.domain, declaration, &value, schema)?;
             }
         }
     }
@@ -1593,6 +1645,7 @@ pub fn validate_esl_against(
 fn validate_declaration(
     domain: EslDomain,
     declaration: &EslDeclaration,
+    value: &EslValue,
     schema: &SchemaCatalog,
 ) -> Result<(), Diagnostic> {
     let candidates = schema
@@ -1615,7 +1668,7 @@ fn validate_declaration(
 
     let mut first_error = None;
     for (component, field) in candidates {
-        match validate_esl_value(domain, field, &declaration.value) {
+        match validate_esl_value(domain, field, value) {
             Ok(()) => return Ok(()),
             Err(error) => {
                 first_error.get_or_insert_with(|| format!("{error} (componente '{component}')"));
@@ -1635,10 +1688,7 @@ fn validate_esl_value(
     value: &EslValue,
 ) -> Result<(), String> {
     if matches!(value, EslValue::Expression(_)) {
-        return Err(
-            "expressão calc()/clamp()/var() exige avaliação antes da validação de schema"
-                .to_string(),
-        );
+        return Err("expressão não resolvida antes da validação de schema".to_string());
     }
 
     if domain == EslDomain::Stats && !matches!(field.ty, FieldType::Integer | FieldType::Float) {
@@ -1680,14 +1730,41 @@ fn validate_esl_value(
             _ => Err("tipo inválido: esperado bool".to_string()),
         },
         FieldType::Color => match value {
-            EslValue::String(text) | EslValue::Symbol(text) if field.ty.accepts(text) => Ok(()),
+            EslValue::String(text) | EslValue::Symbol(text) => {
+                if field.accepts_value(text) {
+                    Ok(())
+                } else {
+                    Err(format!("cor inválida: '{text}'"))
+                }
+            }
             _ => Err("tipo inválido: esperado color".to_string()),
         },
+        FieldType::Enum => match value {
+            EslValue::String(text) | EslValue::Symbol(text) => field
+                .validate(text)
+                .map_err(|error| format!("valor inválido para enum: {error}")),
+            _ => Err("tipo inválido: esperado enum".to_string()),
+        },
         FieldType::String => match value {
-            EslValue::String(_) | EslValue::Symbol(_) => Ok(()),
+            EslValue::String(text) | EslValue::Symbol(text) => {
+                if field.scope == Some(FieldScope::Entity) && !is_entity_reference(text) {
+                    Err(format!("referência de entidade inválida: '{text}'"))
+                } else {
+                    Ok(())
+                }
+            }
             _ => Err("tipo inválido: esperado string".to_string()),
         },
     }
+}
+
+fn is_entity_reference(value: &str) -> bool {
+    value == value.trim()
+        && !value.is_empty()
+        && !value.chars().any(char::is_whitespace)
+        && !value
+            .chars()
+            .any(|character| matches!(character, '{' | '}' | ';'))
 }
 
 fn validate_unit(field: &FieldSchema, unit: Option<&str>) -> Result<(), String> {

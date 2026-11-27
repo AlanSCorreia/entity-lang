@@ -72,7 +72,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 - [x] Avaliador determinístico com detecção de ciclo e profundidade máxima.
 - [x] Custom properties e cascata de `var()`.
 - [x] `@layer` e política `@cascade strict` (opt-in).
-- [ ] Valores tipados (`color`, enum, referência, range) contra o schema.
+- [x] Valores tipados (`color`, enum, referência, range) contra o schema.
 - [ ] Formatter, autocomplete e golden files para a sintaxe v2.
 
 ## 2.0 — Seletores e aplicação automática (planejada)

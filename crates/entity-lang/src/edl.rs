@@ -909,7 +909,7 @@ fn parse_schema(node: &Node) -> Result<SchemaCatalog, Diagnostic> {
 }
 
 const SCHEMA_FIELD_ATTRIBUTES: &[&str] = &[
-    "name", "type", "min", "max", "required", "default", "unit", "scope",
+    "name", "type", "min", "max", "required", "default", "unit", "values", "scope",
 ];
 
 fn parse_schema_field(node: &Node) -> Result<FieldSchema, Diagnostic> {
@@ -932,6 +932,35 @@ fn parse_schema_field(node: &Node) -> Result<FieldSchema, Diagnostic> {
     })?;
     let numeric = matches!(ty, FieldType::Integer | FieldType::Float);
     let mut field = FieldSchema::new(name.clone(), ty);
+
+    if ty == FieldType::Enum {
+        let raw = node.attributes.get("values").ok_or_else(|| {
+            Diagnostic::syntax(node.span, format!("campo enum '{name}' exige values"))
+        })?;
+        let mut values = Vec::new();
+        for value in raw.split(',') {
+            let value = value.trim();
+            if value.is_empty() {
+                return Err(Diagnostic::validation(
+                    node.span,
+                    format!("values com entrada vazia no campo '{name}'"),
+                ));
+            }
+            if values.iter().any(|existing| existing == value) {
+                return Err(Diagnostic::validation(
+                    node.span,
+                    format!("valor duplicado '{value}' em values do campo '{name}'"),
+                ));
+            }
+            values.push(value.to_string());
+        }
+        field.values = values;
+    } else if node.attributes.contains_key("values") {
+        return Err(Diagnostic::syntax(
+            node.span,
+            format!("values só vale para type=\"enum\" no campo '{name}'"),
+        ));
+    }
 
     if let Some(value) = node.attributes.get("min") {
         if !numeric {

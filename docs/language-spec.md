@@ -114,6 +114,8 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
       <field name="alive" type="bool" />
       <field name="tint" type="color" />
       <field name="label" type="string" />
+      <field name="mode" type="enum" values="idle, patrol, combat" />
+      <field name="target" type="string" scope="entity" />
     </component>
   </schema>
   <body>
@@ -127,7 +129,10 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
   reordena declarações.
 - `<component name="...">` declara um componente; nomes são únicos.
 - `<field>` exige `name` e `type`; nomes são únicos dentro do componente.
-- Tipos: `bool`, `int` (ou `integer`), `float`, `color` e `string`.
+- Tipos: `bool`, `int` (ou `integer`), `float`, `color`, `enum` e `string`.
+- `enum` exige `values="a,b,c"` (separado por vírgulas, sem entradas vazias ou
+  duplicadas; espaços nas pontas são removidos, não há escape e a comparação é
+  case-sensitive); `values` não é aceito em outros tipos.
 - `min`/`max` só valem para `int`/`float`, com `min <= max`; em `int` os
   limites devem ser inteiros.
 - `unit="..."` só vale para `int`/`float` e descreve a unidade esperada pelo
@@ -153,10 +158,10 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 
 `SchemaCatalog::from_edl` devolve o `<schema>` explícito quando existe. Sem ele,
 infere componentes e campos a partir das instâncias do EDL v1: `FieldType`
-(`Bool`, `Integer`, `Float`, `Color`, `String`), `required` (campo presente em
-todas as instâncias), `min`/`max` observados para campos numéricos e conflitos
-resolvidos para `Float` (numéricos) ou `String`. Essa inferência é o fallback do
-EDL v1.
+(`Bool`, `Integer`, `Float`, `Color`, `Enum`, `String`), `required` (campo
+presente em todas as instâncias), `min`/`max` observados para campos numéricos e
+conflitos resolvidos para `Float` (numéricos) ou `String`. Enums nunca são
+inferidos; a inferência é o fallback do EDL v1.
 
 ## ESL — Entity Style Language
 
@@ -332,9 +337,14 @@ entity { --accent: "#ffcc00"; }
 
 ### Validação contra schema
 
-`validate_esl_against(stylesheet, schema)` valida as declarações contra um
-`SchemaCatalog`:
+`validate_esl_against(stylesheet, schema)` valida estaticamente as declarações
+contra um `SchemaCatalog`:
 
+- Expressões constantes (`calc`/`clamp`) são avaliadas antes da checagem.
+  Em `visual`, valores dependentes de `var()` sem contexto são adiados; em
+  `stats` eles são erro, porque o valor precisa ser comprovadamente numérico.
+- `validate_esl_against_context(stylesheet, schema, context)` resolve as custom
+  properties do sujeito e valida o valor final; `var()` ausente vira erro.
 - A propriedade é resolvida pelo nome em todos os componentes; a declaração é
   aceita se ao menos um campo correspondente a aceitar.
 - `stats` só aceita campos numéricos; `visual` aceita qualquer tipo.
@@ -343,7 +353,10 @@ entity { --accent: "#ffcc00"; }
   comparados como proporções (`50%` → `0.5`) e não exigem unidade.
 - `int` exige valor inteiro para bases numéricas. Números ESL são `f32`, então
   inteiros acima de `2^24` podem perder precisão antes da checagem.
-- Propriedades ausentes do schema são erro.
+- `color` exige hexadecimal válido; `enum` exige um dos valores declarados.
+- Campos `type="string" scope="entity"` exigem referência não vazia, sem
+  espaços ou caracteres de bloco; a existência da entidade é validada no EDL.
+- Propriedades ausentes do schema são erro; declarações `--nome` são ignoradas.
 
 ## EBL — Entity Behavior Language
 

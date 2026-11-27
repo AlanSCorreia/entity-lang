@@ -47,6 +47,103 @@ fn accepts_instances_that_match_the_schema() {
 }
 
 #[test]
+fn validates_enum_fields_and_values() {
+    let document = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="ai">
+  <field name="mode" type="enum" values="idle, patrol, combat" default="idle" />
+</component>
+</schema><body>
+  <entity id="guard"><component name="ai" mode="patrol" /></entity>
+</body></edl>"#,
+    )
+    .expect("enum válido");
+    let field = document
+        .schema
+        .expect("schema")
+        .component("ai")
+        .expect("ai")
+        .field("mode")
+        .expect("mode")
+        .clone();
+    assert_eq!(field.ty, entity_lang::FieldType::Enum);
+    assert_eq!(field.values, ["idle", "patrol", "combat"]);
+
+    let invalid_instance = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="ai"><field name="mode" type="enum" values="idle, patrol" /></component>
+</schema><body>
+  <entity id="guard"><component name="ai" mode="dance" /></entity>
+</body></edl>"#,
+    )
+    .expect_err("valor fora do enum");
+    assert!(invalid_instance
+        .message
+        .contains("valor 'dance' fora do enum (aceitos: idle, patrol)"));
+
+    let invalid_default = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="ai"><field name="mode" type="enum" values="idle, patrol" default="dance" /></component>
+</schema><body /></edl>"#,
+    )
+    .expect_err("default fora do enum");
+    assert!(invalid_default
+        .message
+        .contains("default inválido para campo 'mode'"));
+}
+
+#[test]
+fn rejects_invalid_enum_declarations() {
+    let missing_values = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="ai"><field name="mode" type="enum" /></component>
+</schema><body /></edl>"#,
+    )
+    .expect_err("enum sem values");
+    assert!(missing_values
+        .message
+        .contains("campo enum 'mode' exige values"));
+
+    let values_outside_enum = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="ai"><field name="label" type="string" values="a,b" /></component>
+</schema><body /></edl>"#,
+    )
+    .expect_err("values fora de enum");
+    assert!(values_outside_enum
+        .message
+        .contains("values só vale para type=\"enum\""));
+
+    let empty_value = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="ai"><field name="mode" type="enum" values="idle,,patrol" /></component>
+</schema><body /></edl>"#,
+    )
+    .expect_err("entrada vazia");
+    assert!(empty_value.message.contains("values com entrada vazia"));
+
+    let duplicate = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="ai"><field name="mode" type="enum" values="idle,idle" /></component>
+</schema><body /></edl>"#,
+    )
+    .expect_err("valor duplicado");
+    assert!(duplicate
+        .message
+        .contains("valor duplicado 'idle' em values"));
+
+    let bounds = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="ai"><field name="mode" type="enum" values="idle" min="0" /></component>
+</schema><body /></edl>"#,
+    )
+    .expect_err("bounds em enum");
+    assert!(bounds
+        .message
+        .contains("não aceita min fora de tipo numérico"));
+}
+
+#[test]
 fn rejects_values_with_the_wrong_type() {
     expect_error(
         r#"<entity id="a"><component name="stats" max="abc" /></entity>"#,

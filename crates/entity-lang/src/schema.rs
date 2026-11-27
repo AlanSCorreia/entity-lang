@@ -22,6 +22,8 @@ pub enum FieldType {
     Float,
     /// Hexadecimal color with 3, 4, 6 or 8 digits (case-insensitive).
     Color,
+    /// One of the values declared by the field (`values="a,b,c"`).
+    Enum,
     /// Any other textual value.
     String,
 }
@@ -29,14 +31,15 @@ pub enum FieldType {
 impl FieldType {
     /// Parses the canonical `type` attribute used by EDL `<field>` elements.
     ///
-    /// Accepted names are `bool`, `int` (or `integer`), `float`, `color` and
-    /// `string`.
+    /// Accepted names are `bool`, `int` (or `integer`), `float`, `color`,
+    /// `enum` and `string`.
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "bool" => Some(Self::Bool),
             "int" | "integer" => Some(Self::Integer),
             "float" => Some(Self::Float),
             "color" => Some(Self::Color),
+            "enum" => Some(Self::Enum),
             "string" => Some(Self::String),
             _ => None,
         }
@@ -49,17 +52,22 @@ impl FieldType {
             Self::Integer => "int",
             Self::Float => "float",
             Self::Color => "color",
+            Self::Enum => "enum",
             Self::String => "string",
         }
     }
 
     /// Returns `true` when `value` is a valid textual representation of this type.
+    ///
+    /// [`FieldType::Enum`] depends on the allowed values stored in the field;
+    /// use [`FieldSchema::accepts_value`] when a schema is available.
     pub fn accepts(self, value: &str) -> bool {
         match self {
             Self::Bool => matches!(value, "true" | "false"),
             Self::Integer => value.parse::<i64>().is_ok(),
             Self::Float => value.parse::<f64>().is_ok_and(f64::is_finite),
             Self::Color => is_color(value),
+            Self::Enum => false,
             Self::String => true,
         }
     }
@@ -100,6 +108,8 @@ pub enum FieldValueError {
     BelowMinimum { minimum: f64, value: f64 },
     /// The numeric value is above the field maximum.
     AboveMaximum { maximum: f64, value: f64 },
+    /// The value is not one of the declared enum values.
+    InvalidEnum { value: String, allowed: Vec<String> },
 }
 
 impl fmt::Display for FieldValueError {
@@ -116,6 +126,11 @@ impl fmt::Display for FieldValueError {
             Self::AboveMaximum { maximum, value } => {
                 write!(formatter, "valor {value} acima do máximo {maximum}")
             }
+            Self::InvalidEnum { value, allowed } => write!(
+                formatter,
+                "valor '{value}' fora do enum (aceitos: {})",
+                allowed.join(", ")
+            ),
         }
     }
 }
@@ -151,6 +166,8 @@ pub struct FieldSchema {
     pub default: Option<String>,
     /// Expected unit for numeric values, such as `blocks` or `units/s`.
     pub unit: Option<String>,
+    /// Allowed values for [`FieldType::Enum`]; empty for other types.
+    pub values: Vec<String>,
     /// Optional semantic scope for the value.
     pub scope: Option<FieldScope>,
 }
@@ -166,6 +183,7 @@ impl FieldSchema {
             required: false,
             default: None,
             unit: None,
+            values: Vec::new(),
             scope: None,
         }
     }
@@ -201,6 +219,30 @@ impl FieldSchema {
     pub fn with_unit(mut self, unit: impl Into<String>) -> Self {
         self.unit = Some(unit.into());
         self
+    }
+
+    /// Sets the allowed values for an [`FieldType::Enum`] field.
+    ///
+    /// Ignored by [`FieldSchema::accepts_value`] and [`FieldSchema::validate`]
+    /// when `ty` is not [`FieldType::Enum`].
+    pub fn with_values<I, S>(mut self, values: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.values = values.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Returns `true` when `value` is accepted by this field.
+    ///
+    /// Unlike [`FieldType::accepts`], this checks the allowed values for
+    /// [`FieldType::Enum`].
+    pub fn accepts_value(&self, value: &str) -> bool {
+        match self.ty {
+            FieldType::Enum => self.values.iter().any(|allowed| allowed == value),
+            ty => ty.accepts(value),
+        }
     }
 
     /// Sets the semantic scope of the value.
@@ -261,6 +303,16 @@ impl FieldSchema {
                     Err(FieldValueError::InvalidType {
                         expected: self.ty,
                         value: value.to_string(),
+                    })
+                };
+            }
+            FieldType::Enum => {
+                return if self.accepts_value(value) {
+                    Ok(())
+                } else {
+                    Err(FieldValueError::InvalidEnum {
+                        value: value.to_string(),
+                        allowed: self.values.clone(),
                     })
                 };
             }
@@ -340,7 +392,8 @@ impl SchemaCatalog {
     /// sorted order. A field is `required` when every instance of its component
     /// provides it. Numeric bounds come from the observed values. Mixed numeric
     /// fields become [`FieldType::Float`]; any other type conflict falls back to
-    /// [`FieldType::String`]. Defaults are never inferred.
+    /// [`FieldType::String`]. Enums are never inferred: they require an explicit
+    /// `<schema>` with `values`. Defaults are never inferred.
     ///
     /// Bounds use `f64`, so integers above 2^53 lose precision; integers that
     /// do not fit `i64` are classified as [`FieldType::Float`].
