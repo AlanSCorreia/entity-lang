@@ -31,7 +31,8 @@ pub use edl::{
 };
 pub use error::{Diagnostic, Diagnostics, ErrorKind};
 pub use esl::{
-    parse_esl, validate_esl, validate_esl_against, EslContext, EslDomain, EslStylesheet, EslValue,
+    parse_esl, validate_esl, validate_esl_against, EslBinaryOp, EslContext, EslDomain,
+    EslExpression, EslStylesheet, EslUnaryOp, EslValue,
 };
 pub use format::{format_ebl, format_edl, format_esl, format_source, Language};
 pub use interner::{SymbolId, SymbolInterner};

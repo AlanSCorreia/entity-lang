@@ -185,6 +185,50 @@ entity.actor { tint: "#ffcc00"; }
 - IDs qualificados usam `#namespace::id` no seletor.
 - Valores: número, número com unidade (`4.5 units/s`), porcentagem, booleano, string e símbolo.
 
+### Expressões (ESL v2)
+
+`@version 2;` habilita expressões opt-in. Em v1 (e sem cabeçalho), o mesmo
+texto continua sendo um símbolo:
+
+```css
+@version 2;
+
+@domain stats;
+entity.actor {
+  health: calc(100% - 10%);
+  speed: calc(4.5 units/s + 2 units/s);
+  shield: clamp(0, var(--shield), 100);
+}
+
+@domain visual;
+entity.actor {
+  --accent: "#ffcc00";
+  tint: var(--accent);
+  scale: calc(var(--scale) * 1.2);
+}
+```
+
+- `calc(expr)` aceita `+`, `-`, `*`, `/`, parênteses, sinais unários e números
+  com `%` ou unidade. Divisão por zero e ciclos ficam para o avaliador.
+- `clamp(min, valor, max)` exige exatamente três expressões.
+- `var(--nome)` referencia uma custom property; o nome deve começar com `--` e
+  não pode começar com dígito. Fallback (`var(--x, 10)`) ainda não é aceito.
+- `calc`, `clamp` e `var` só são reservados na forma de chamada (`nome(...)`).
+  `calc` sozinho, `"calc(1)"` e funções desconhecidas continuam símbolos/strings.
+- Sinais unários antes de funções (`-var(--x)`) só são aceitos dentro de
+  `calc()`/`clamp()`; no topo, a forma sem espaços continua símbolo.
+- Unidades compostas com `/` (ex.: `units/s`) são preservadas; um `/` seguido de
+  dígito é divisão (`10px/2`). Notação científica não é reconhecida: `1e3` é
+  lido como `1` com unidade `e3`.
+- Em v1, `calc(...)`, `clamp(...)` e `var(...)` permanecem `EslValue::Symbol`;
+  não há mudança de comportamento para arquivos existentes.
+- No AST, as expressões são `EslValue::Expression(EslExpression)`, com
+  `EslExpression::{Number, Percentage, Unit, Var, Calc, Clamp, Binary, Unary}`.
+- Declarações de custom property (`--accent: ...;`) são propriedades comuns do
+  ponto de vista sintático; validação de schema, cascata e avaliação de `var()`
+  são etapas seguintes do roadmap. Por isso `validate_esl_against` rejeita
+  expressões por enquanto com um diagnóstico explícito.
+
 ### Validação contra schema
 
 `validate_esl_against(stylesheet, schema)` valida as declarações contra um

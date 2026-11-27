@@ -58,6 +58,8 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
   ciclo.
 - Schema de componentes em runtime (`SchemaCatalog`, `FieldType`), com
   inferência best-effort a partir das instâncias do EDL v1.
+- ESL v2 opt-in com expressões `calc()`, `clamp()` e `var(--x)` no AST, sem
+  alterar o significado de símbolos em v1.
 - Golden files EDL/ESL/EBL e testes de compatibilidade/format/idempotência.
 - Guias de modding e sandbox para conteúdo de terceiros.
 - Crates preparados para publicação (README/LICENSE por crate, metadados e

@@ -134,16 +134,68 @@ fn attribute_matches(test: &EslAttribute, attributes: &BTreeMap<String, String>)
     }
 }
 
+/// Operator inside an ESL `calc()` expression.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EslBinaryOp {
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+}
+
+/// Unary sign inside an ESL expression.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EslUnaryOp {
+    Plus,
+    Negate,
+}
+
+/// Expression parsed from ESL v2 `calc()`, `clamp()` or `var(--x)`.
+///
+/// Expressions are a distinct AST node from [`EslValue::Symbol`]; a v1
+/// stylesheet keeps parsing the same text as a symbol, so the new syntax is
+/// opt-in through `@version 2`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EslExpression {
+    Number(f32),
+    Percentage(f32),
+    Unit {
+        value: f32,
+        unit: String,
+    },
+    Var(String),
+    Calc(Box<EslExpression>),
+    Clamp {
+        min: Box<EslExpression>,
+        value: Box<EslExpression>,
+        max: Box<EslExpression>,
+    },
+    Binary {
+        op: EslBinaryOp,
+        left: Box<EslExpression>,
+        right: Box<EslExpression>,
+    },
+    Unary {
+        op: EslUnaryOp,
+        operand: Box<EslExpression>,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum EslValue {
     Number(f32),
     Percentage(f32),
-    Unit { value: f32, unit: String },
+    Unit {
+        value: f32,
+        unit: String,
+    },
     Bool(bool),
     String(String),
     Symbol(String),
     Add(f32),
     Multiply(f32),
+    /// `calc()`, `clamp()` or `var(--x)` expression (ESL v2).
+    Expression(EslExpression),
 }
 
 impl EslValue {
@@ -153,7 +205,7 @@ impl EslValue {
             Self::Percentage(value) => Some(*value / 100.0),
             Self::Unit { value, .. } => Some(*value),
             Self::Bool(value) => Some(u8::from(*value) as f32),
-            Self::String(_) | Self::Symbol(_) => None,
+            Self::String(_) | Self::Symbol(_) | Self::Expression(_) => None,
         }
     }
 
@@ -269,6 +321,9 @@ impl EslStylesheet {
                     }
                     EslValue::Add(value) => additive_sum += value,
                     EslValue::Multiply(value) => multiplier *= value,
+                    // Expressions become resolvable when the evaluator lands; until
+                    // then they do not contribute to the numeric cascade.
+                    EslValue::Expression(_) => {}
                     EslValue::Bool(_) | EslValue::String(_) | EslValue::Symbol(_) => {}
                 }
             }
@@ -375,7 +430,7 @@ fn split_once_outside_quotes(value: &str, needle: char) -> Option<(&str, &str)> 
     None
 }
 
-fn parse_value(raw: &str) -> Result<EslValue, String> {
+fn parse_value(raw: &str, version: u32) -> Result<EslValue, String> {
     let value = raw.trim();
     if value.is_empty() {
         return Err("valor vazio".to_string());
@@ -421,6 +476,13 @@ fn parse_value(raw: &str) -> Result<EslValue, String> {
             unit: rest.to_string(),
         });
     }
+    if version >= crate::version::ESL_EXPRESSION_VERSION {
+        if let Some(name) = function_call_name(value) {
+            if matches!(name, "calc" | "clamp" | "var") {
+                return parse_expression(value).map(EslValue::Expression);
+            }
+        }
+    }
     if value
         .chars()
         .all(|character| !character.is_whitespace() && character != '{' && character != '}')
@@ -428,6 +490,280 @@ fn parse_value(raw: &str) -> Result<EslValue, String> {
         return Ok(EslValue::Symbol(value.to_string()));
     }
     Err(format!("valor ESL inválido: {value}"))
+}
+
+/// Returns the function name when `value` is exactly a call form (`name(...)`).
+fn function_call_name(value: &str) -> Option<&str> {
+    let end = value
+        .find(|character: char| {
+            !(character.is_ascii_alphabetic() || character == '-' || character == '_')
+        })
+        .unwrap_or(value.len());
+    if end == 0 {
+        return None;
+    }
+    let name = &value[..end];
+    if value[end..].trim_start().starts_with('(') {
+        Some(name)
+    } else {
+        None
+    }
+}
+
+fn parse_expression(source: &str) -> Result<EslExpression, String> {
+    ExpressionParser::new(source).parse()
+}
+
+struct ExpressionParser<'a> {
+    source: &'a str,
+    position: usize,
+}
+
+impl<'a> ExpressionParser<'a> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            position: 0,
+        }
+    }
+
+    fn rest(&self) -> &'a str {
+        &self.source[self.position..]
+    }
+
+    fn skip_whitespace(&mut self) {
+        while let Some(character) = self.rest().chars().next() {
+            if !character.is_whitespace() {
+                break;
+            }
+            self.position += character.len_utf8();
+        }
+    }
+
+    fn peek(&self) -> Option<char> {
+        self.rest().chars().next()
+    }
+
+    fn eat(&mut self, expected: char) -> bool {
+        if self.peek() == Some(expected) {
+            self.position += expected.len_utf8();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, expected: char) -> Result<(), String> {
+        self.skip_whitespace();
+        if self.eat(expected) {
+            Ok(())
+        } else {
+            Err(format!("esperado '{expected}' na expressão ESL"))
+        }
+    }
+
+    fn parse(mut self) -> Result<EslExpression, String> {
+        let expression = self.parse_sum()?;
+        self.skip_whitespace();
+        if let Some(character) = self.peek() {
+            return Err(format!("token inesperado na expressão ESL: '{character}'"));
+        }
+        Ok(expression)
+    }
+
+    fn parse_sum(&mut self) -> Result<EslExpression, String> {
+        let mut left = self.parse_product()?;
+        loop {
+            self.skip_whitespace();
+            let op = match self.peek() {
+                Some('+') => EslBinaryOp::Add,
+                Some('-') => EslBinaryOp::Subtract,
+                _ => break,
+            };
+            self.position += 1;
+            let right = self.parse_product()?;
+            left = EslExpression::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
+        }
+        Ok(left)
+    }
+
+    fn parse_product(&mut self) -> Result<EslExpression, String> {
+        let mut left = self.parse_factor()?;
+        loop {
+            self.skip_whitespace();
+            let op = match self.peek() {
+                Some('*') => EslBinaryOp::Multiply,
+                Some('/') => EslBinaryOp::Divide,
+                _ => break,
+            };
+            self.position += 1;
+            let right = self.parse_factor()?;
+            left = EslExpression::Binary {
+                op,
+                left: Box::new(left),
+                right: Box::new(right),
+            };
+        }
+        Ok(left)
+    }
+
+    fn parse_factor(&mut self) -> Result<EslExpression, String> {
+        self.skip_whitespace();
+        match self.peek() {
+            Some('+') => {
+                self.position += 1;
+                Ok(EslExpression::Unary {
+                    op: EslUnaryOp::Plus,
+                    operand: Box::new(self.parse_factor()?),
+                })
+            }
+            Some('-') => {
+                self.position += 1;
+                Ok(EslExpression::Unary {
+                    op: EslUnaryOp::Negate,
+                    operand: Box::new(self.parse_factor()?),
+                })
+            }
+            Some('(') => {
+                self.position += 1;
+                let expression = self.parse_sum()?;
+                self.expect(')')?;
+                Ok(expression)
+            }
+            Some(character) if character.is_ascii_alphabetic() || character == '_' => {
+                let name = self.take_identifier();
+                self.skip_whitespace();
+                if !self.eat('(') {
+                    return Err(format!("símbolo inesperado na expressão ESL: '{name}'"));
+                }
+                self.parse_function(name)
+            }
+            _ => self.parse_numeric(),
+        }
+    }
+
+    fn take_identifier(&mut self) -> &'a str {
+        let start = self.position;
+        while let Some(character) = self.peek() {
+            if character.is_ascii_alphanumeric() || matches!(character, '_' | '-') {
+                self.position += character.len_utf8();
+            } else {
+                break;
+            }
+        }
+        &self.source[start..self.position]
+    }
+
+    fn parse_function(&mut self, name: &str) -> Result<EslExpression, String> {
+        match name {
+            "calc" => {
+                let expression = self.parse_sum()?;
+                self.expect(')')?;
+                Ok(EslExpression::Calc(Box::new(expression)))
+            }
+            "clamp" => {
+                let min = self.parse_sum()?;
+                self.expect(',')?;
+                let value = self.parse_sum()?;
+                self.expect(',')?;
+                let max = self.parse_sum()?;
+                self.expect(')')?;
+                Ok(EslExpression::Clamp {
+                    min: Box::new(min),
+                    value: Box::new(value),
+                    max: Box::new(max),
+                })
+            }
+            "var" => {
+                let name = self.parse_custom_property()?;
+                self.expect(')')?;
+                Ok(EslExpression::Var(name))
+            }
+            other => Err(format!("função desconhecida na expressão ESL: '{other}'")),
+        }
+    }
+
+    fn parse_custom_property(&mut self) -> Result<String, String> {
+        self.skip_whitespace();
+        let start = self.position;
+        if !self.rest().starts_with("--") {
+            return Err("var() exige uma custom property '--nome'".to_string());
+        }
+        self.position += 2;
+        let name_start = self.position;
+        if self
+            .peek()
+            .is_some_and(|character| character.is_ascii_digit())
+        {
+            return Err("var() exige uma custom property '--nome'".to_string());
+        }
+        while let Some(character) = self.peek() {
+            if character.is_ascii_alphanumeric() || matches!(character, '_' | '-') {
+                self.position += character.len_utf8();
+            } else {
+                break;
+            }
+        }
+        if self.position == name_start {
+            return Err("var() exige uma custom property '--nome'".to_string());
+        }
+        Ok(self.source[start..self.position].to_string())
+    }
+
+    fn parse_numeric(&mut self) -> Result<EslExpression, String> {
+        let rest = self.rest();
+        let Some(number) = take_number(rest) else {
+            return Err(match self.peek() {
+                Some(character) => {
+                    format!("esperado número ou função na expressão ESL, encontrado '{character}'")
+                }
+                None => "expressão ESL incompleta".to_string(),
+            });
+        };
+        self.position += number.len;
+        self.skip_whitespace();
+        if self.eat('%') {
+            return Ok(EslExpression::Percentage(number.value));
+        }
+
+        let unit_start = self.position;
+        let mut cursor = self.position;
+        let starts_unit = self.source[cursor..]
+            .chars()
+            .next()
+            .is_some_and(|character| character.is_ascii_alphabetic() || character == '_');
+        if starts_unit {
+            while let Some(character) = self.source[cursor..].chars().next() {
+                if character.is_ascii_alphanumeric() || character == '_' {
+                    cursor += character.len_utf8();
+                } else if character == '/' {
+                    let next = self.source[cursor + 1..].chars().next();
+                    if next.is_some_and(|character| {
+                        character.is_ascii_alphabetic() || character == '_'
+                    }) {
+                        cursor += 1;
+                    } else {
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+        }
+        if cursor == unit_start {
+            return Ok(EslExpression::Number(number.value));
+        }
+        let unit = self.source[unit_start..cursor].to_string();
+        self.position = cursor;
+        Ok(EslExpression::Unit {
+            value: number.value,
+            unit,
+        })
+    }
 }
 
 struct ParsedNumber {
@@ -705,7 +1041,7 @@ impl<'a> Parser<'a> {
             let domain = blocks.last().map(|block| block.domain).ok_or_else(|| {
                 self.error(self.position, self.position, "regra antes de @domain")
             })?;
-            let rule = self.parse_rule()?;
+            let rule = self.parse_rule(version.unwrap_or(crate::version::SCHEMA_VERSION))?;
             let Some(block) = blocks.last_mut() else {
                 unreachable!("domain checked above");
             };
@@ -730,7 +1066,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_rule(&mut self) -> Result<EslRule, Diagnostic> {
+    fn parse_rule(&mut self, version: u32) -> Result<EslRule, Diagnostic> {
         let start = self.position;
         let Some(open) = self.source[self.position..].find('{') else {
             return Err(self.error(start, self.source.len(), "regra sem '{'"));
@@ -766,7 +1102,8 @@ impl<'a> Parser<'a> {
             if property.is_empty() {
                 return Err(Diagnostic::syntax(span, "propriedade vazia"));
             }
-            let value = parse_value(value).map_err(|message| Diagnostic::syntax(span, message))?;
+            let value =
+                parse_value(value, version).map_err(|message| Diagnostic::syntax(span, message))?;
             declarations.push(EslDeclaration {
                 property: property.to_string(),
                 value,
@@ -904,6 +1241,13 @@ fn validate_esl_value(
     field: &FieldSchema,
     value: &EslValue,
 ) -> Result<(), String> {
+    if matches!(value, EslValue::Expression(_)) {
+        return Err(
+            "expressão calc()/clamp()/var() exige avaliação antes da validação de schema"
+                .to_string(),
+        );
+    }
+
     if domain == EslDomain::Stats && !matches!(field.ty, FieldType::Integer | FieldType::Float) {
         return Err(format!(
             "propriedade não numérica ({}) não pertence ao domínio stats",
@@ -931,7 +1275,10 @@ fn validate_esl_value(
             EslValue::Percentage(value) => {
                 validate_numeric(field, f64::from(*value) / 100.0, false)
             }
-            EslValue::Bool(_) | EslValue::String(_) | EslValue::Symbol(_) => {
+            EslValue::Bool(_)
+            | EslValue::String(_)
+            | EslValue::Symbol(_)
+            | EslValue::Expression(_) => {
                 Err(format!("tipo inválido: esperado {}", field.ty.name()))
             }
         },

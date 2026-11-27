@@ -68,7 +68,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 
 ## 1.3 — ESL expressivo (planejada)
 
-- [ ] ESL `@version 2` com `calc()`, `var(--x)` e `clamp()` (sem colidir com `Symbol`).
+- [x] ESL `@version 2` com `calc()`, `var(--x)` e `clamp()` (sem colidir com `Symbol`).
 - [ ] Avaliador determinístico com detecção de ciclo e profundidade máxima.
 - [ ] Custom properties e cascata de `var()`.
 - [ ] `@layer` e política `@cascade strict` (opt-in).

@@ -51,6 +51,15 @@ entity.actor { tint: "#ffcc00"; tint: #000; label: "Hero"; alive: true; opacity:
 }
 
 #[test]
+fn expressions_require_evaluation_before_schema_validation() {
+    expect_error(
+        "stats",
+        "health: calc(50 + 50);",
+        "exige avaliação antes da validação de schema",
+    );
+}
+
+#[test]
 fn rejects_unknown_properties() {
     expect_error("stats", "mana: 10;", "propriedade desconhecida");
     expect_error("visual", "shadow: true;", "propriedade desconhecida");

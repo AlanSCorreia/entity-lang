@@ -1,5 +1,15 @@
 # Changelog
 
+## Não lançado
+
+- ESL v2 (`@version 2`) passa a reconhecer `calc()`, `clamp()` e `var(--x)` como
+  `EslValue::Expression` em vez de `EslValue::Symbol`. Consumidores que já
+  usavam `@version 2` e dependiam de `as_str`/`resolve_symbol` para essas formas
+  precisam tratar a nova variante. Arquivos v1 e sem cabeçalho não mudam.
+- A avaliação determinística e a cascata de custom properties chegam nas etapas
+  seguintes; até lá, `validate_esl_against` rejeita expressões com diagnóstico
+  explícito.
+
 ## 0.1.0 — 2026-11-26
 
 Primeira versão publicável.
