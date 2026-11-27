@@ -60,7 +60,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 
 ## 1.2 — Composição EDL (planejada)
 
-- [ ] `extends`/prefabs com merge determinístico e detecção de ciclo.
+- [x] `extends`/prefabs com merge determinístico e detecção de ciclo.
 - [ ] `<include src>` com `IncludeResolver` injetado (core sem filesystem).
 - [ ] Referências tipadas (`scope="entity"`) validadas após includes/extends.
 - [ ] Resolver de includes no adapter Bevy usando `AssetServer`.

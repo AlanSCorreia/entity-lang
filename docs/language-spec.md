@@ -34,6 +34,38 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 - IDs normalizam `namespace::id` para `namespace:id`; IDs já qualificados são preservados.
 - IDs e componentes duplicados são erro.
 
+### Composição (`extends`/prefabs)
+
+```xml
+<edl version="1" namespace="core">
+  <body>
+    <entity id="base_guard" prefab="true" class="actor">
+      <component name="health" max="100" />
+      <component name="weapon" reach="2.0" />
+    </entity>
+    <entity id="elite_guard" extends="base_guard" class="elite">
+      <component name="health" current="80" />
+    </entity>
+  </body>
+</edl>
+```
+
+- `extends` referencia um id local ou qualificado (`core::base_guard`);
+  `prefab="true"` marca um template.
+- Classes são unidas: primeiro as do pai, depois as do filho, sem duplicatas.
+- Atributos da entidade são herdados e sobrescritos pelo filho.
+- Componentes são mesclados por nome: atributos do pai + filho, com o filho
+  sobrescrevendo; componentes novos entram depois dos herdados.
+- Filhos aninhados **não** são herdados; `prefab` também não é herdado.
+- `EdlDocument::prefabs`/`spawnable_entities` filtram templates; os iteradores
+  são achatados e incluem entidades aninhadas.
+- Qualquer entidade pode ser estendida, não apenas `prefab="true"`.
+- Prefabs podem omitir `required` do schema; entidades concretas que os
+  estendem são validadas normalmente.
+- `extends` ausente ou ciclo retorna `Diagnostic` com span; a resolução é
+  determinística (`BTreeMap`).
+- `extends` e `prefab` são atributos reservados e funcionam em v1 e v2.
+
 ### Schema explícito (v2)
 
 ```xml

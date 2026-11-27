@@ -25,7 +25,7 @@ pub use completion::{
     completions, schema_completions, symbol_context, Completion, SchemaCompletion, SymbolContext,
 };
 pub use ebl::{parse_ebl, validate_ebl, EblModule};
-pub use edl::{parse_edl, EdlDocument};
+pub use edl::{parse_edl, validate_edl, EdlDocument, EdlEntity};
 pub use error::{Diagnostic, Diagnostics, ErrorKind};
 pub use esl::{
     parse_esl, validate_esl, validate_esl_against, EslContext, EslDomain, EslStylesheet, EslValue,

@@ -23,6 +23,12 @@ O `AssetPlugin` deve ser adicionado antes de `EntityLanguagePlugin`.
 | Extensão | Asset | Conteúdo |
 |---|---|---|
 | `.edl` | `EdlAsset` | `EdlDocument` |
+
+O `EdlLoader` usa `parse_edl`, que resolve `extends` antes de devolver o
+documento. `EdlAsset::document` já contém as entidades compostas; prefabs
+permanecem no documento e podem ser filtrados com
+`document.prefabs()`/`document.spawnable_entities()` (iteradores achatados, que
+incluem entidades aninhadas).
 | `.esl` | `EslAsset` | `EslStylesheet` |
 | `.ebl` | `EblAsset` | `EblModule` |
 

@@ -44,6 +44,10 @@ pub struct EdlEntity {
     pub attributes: BTreeMap<String, String>,
     pub components: Vec<EdlComponent>,
     pub children: Vec<EdlEntity>,
+    /// Prefab/template marker; inherited entities are not prefabs by default.
+    pub prefab: bool,
+    /// Raw `extends` reference, preserved after resolution for provenance.
+    pub extends: Option<String>,
     pub span: Span,
 }
 
@@ -70,10 +74,145 @@ impl EdlDocument {
     pub fn entities(&self) -> impl Iterator<Item = &EdlEntity> {
         self.entities.iter().flat_map(iter_entity)
     }
+
+    /// Iterates over entities marked with `prefab="true"`.
+    pub fn prefabs(&self) -> impl Iterator<Item = &EdlEntity> {
+        self.entities().filter(|entity| entity.prefab)
+    }
+
+    /// Iterates over entities that are not prefabs.
+    ///
+    /// The iterator is flattened: nested entities are included.
+    pub fn spawnable_entities(&self) -> impl Iterator<Item = &EdlEntity> {
+        self.entities().filter(|entity| !entity.prefab)
+    }
+
+    /// Resolves `extends` chains, merging prefab data into each entity.
+    ///
+    /// Classes are merged with parent classes first; entity attributes and
+    /// component attributes are overridden by the child. Components are merged
+    /// by name, keeping parent order. Nested entities are not inherited.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`Diagnostic`] when an `extends` target is missing or when a
+    /// cycle is detected.
+    pub fn resolve_extends(self) -> Result<Self, Diagnostic> {
+        let namespace = self.namespace.clone();
+        let mut ids = BTreeSet::new();
+        for entity in self.entities() {
+            if !ids.insert(entity.qualified_id.clone()) {
+                return Err(Diagnostic::validation(
+                    entity.span,
+                    format!("entity duplicada: {}", entity.qualified_id),
+                ));
+            }
+        }
+        let raw = self
+            .entities()
+            .map(|entity| (entity.qualified_id.clone(), entity.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let mut cache = BTreeMap::new();
+        let mut visiting = Vec::new();
+        let mut entities = Vec::with_capacity(self.entities.len());
+        for entity in &self.entities {
+            entities.push(rebuild_entity(
+                entity,
+                &raw,
+                &namespace,
+                &mut cache,
+                &mut visiting,
+            )?);
+        }
+
+        Ok(Self { entities, ..self })
+    }
 }
 
 fn iter_entity(entity: &EdlEntity) -> Box<dyn Iterator<Item = &EdlEntity> + '_> {
     Box::new(std::iter::once(entity).chain(entity.children.iter().flat_map(iter_entity)))
+}
+
+fn rebuild_entity(
+    entity: &EdlEntity,
+    raw: &BTreeMap<String, EdlEntity>,
+    namespace: &str,
+    cache: &mut BTreeMap<String, EdlEntity>,
+    visiting: &mut Vec<String>,
+) -> Result<EdlEntity, Diagnostic> {
+    let mut resolved = resolve_shallow(entity, raw, namespace, cache, visiting)?;
+    let mut children = Vec::with_capacity(entity.children.len());
+    for child in &entity.children {
+        children.push(rebuild_entity(child, raw, namespace, cache, visiting)?);
+    }
+    resolved.children = children;
+    Ok(resolved)
+}
+
+fn resolve_shallow(
+    entity: &EdlEntity,
+    raw: &BTreeMap<String, EdlEntity>,
+    namespace: &str,
+    cache: &mut BTreeMap<String, EdlEntity>,
+    visiting: &mut Vec<String>,
+) -> Result<EdlEntity, Diagnostic> {
+    if let Some(resolved) = cache.get(&entity.qualified_id) {
+        return Ok(resolved.clone());
+    }
+    if let Some(index) = visiting.iter().position(|id| id == &entity.qualified_id) {
+        let mut chain = visiting[index..].to_vec();
+        chain.push(entity.qualified_id.clone());
+        return Err(Diagnostic::validation(
+            entity.span,
+            format!("ciclo de extends: {}", chain.join(" -> ")),
+        ));
+    }
+
+    visiting.push(entity.qualified_id.clone());
+    let mut resolved = entity.clone();
+    resolved.children.clear();
+    if let Some(reference) = &entity.extends {
+        let parent_id = normalize_id(namespace, reference);
+        let Some(parent) = raw.get(&parent_id) else {
+            return Err(Diagnostic::validation(
+                entity.span,
+                format!("prefab não encontrado: '{reference}'"),
+            ));
+        };
+        let parent = resolve_shallow(parent, raw, namespace, cache, visiting)?;
+        merge_entity(&mut resolved, &parent);
+    }
+    visiting.pop();
+    cache.insert(entity.qualified_id.clone(), resolved.clone());
+    Ok(resolved)
+}
+
+fn merge_entity(target: &mut EdlEntity, parent: &EdlEntity) {
+    let mut classes = parent.classes.clone();
+    for class in &target.classes {
+        if !classes.contains(class) {
+            classes.push(class.clone());
+        }
+    }
+    target.classes = classes;
+
+    let mut attributes = parent.attributes.clone();
+    attributes.extend(target.attributes.clone());
+    target.attributes = attributes;
+
+    let mut components = parent.components.clone();
+    for component in &target.components {
+        if let Some(existing) = components
+            .iter_mut()
+            .find(|existing| existing.name == component.name)
+        {
+            existing.attributes.extend(component.attributes.clone());
+            existing.span = component.span;
+        } else {
+            components.push(component.clone());
+        }
+    }
+    target.components = components;
 }
 
 impl EdlEntity {
@@ -313,6 +452,26 @@ fn parse_entity(
         .get("class")
         .map(|classes| classes.split_whitespace().map(str::to_string).collect())
         .unwrap_or_default();
+    let extends = match node.attributes.get("extends") {
+        Some(reference) => {
+            let reference = reference.trim();
+            if reference.is_empty() {
+                return Err(Diagnostic::syntax(node.span, "extends vazio em <entity>"));
+            }
+            Some(reference.to_string())
+        }
+        None => None,
+    };
+    let prefab = match node.attributes.get("prefab").map(String::as_str) {
+        None | Some("false") => false,
+        Some("true") => true,
+        Some(other) => {
+            return Err(Diagnostic::syntax(
+                node.span,
+                format!("prefab deve ser true ou false, encontrado '{other}'"),
+            ));
+        }
+    };
     let mut components = Vec::new();
     let mut children = Vec::new();
     let mut component_names = BTreeSet::new();
@@ -348,7 +507,7 @@ fn parse_entity(
         }
     }
     let mut attributes = node.attributes.clone();
-    for key in ["id", "class"] {
+    for key in ["id", "class", "extends", "prefab"] {
         attributes.remove(key);
     }
     Ok(EdlEntity {
@@ -358,6 +517,8 @@ fn parse_entity(
         attributes,
         components,
         children,
+        prefab,
+        extends,
         span: node.span,
     })
 }
@@ -669,20 +830,26 @@ fn reject_unknown_attributes(node: &Node, allowed: &[&str], tag: &str) -> Result
     Ok(())
 }
 
-/// Parses and validates an EDL document.
+/// Parses and validates an EDL document, resolving `extends` chains.
 pub fn parse_edl(source: &str) -> Result<EdlDocument, Diagnostic> {
     let document = parse_document(source)?;
-    validate_edl(&document)?;
+    let document = document.resolve_extends()?;
+    validate_resolved(&document)?;
     Ok(document)
 }
 
-/// Validates uniqueness and cross-references that do not depend on external files.
+/// Validates composition, uniqueness of ids and schema instances.
 ///
-/// When the document declares an explicit `<schema>`, component instances are
-/// also validated against it: known fields must match type and numeric bounds,
-/// required fields must be present and unknown fields are rejected. Components
-/// that are not declared in the schema are left untouched.
+/// `extends` chains are resolved on a clone so cycles and missing prefabs are
+/// reported even for manually built documents.
 pub fn validate_edl(document: &EdlDocument) -> Result<(), Diagnostic> {
+    let resolved = document.clone().resolve_extends()?;
+    validate_resolved(&resolved)
+}
+
+fn validate_resolved(document: &EdlDocument) -> Result<(), Diagnostic> {
+    // Prefabs are templates: present fields are checked, but required fields
+    // are only enforced after a concrete entity extends them.
     let mut ids = BTreeSet::new();
     for entity in document.entities() {
         if !ids.insert(entity.qualified_id.clone()) {
@@ -723,7 +890,10 @@ pub fn validate_edl(document: &EdlDocument) -> Result<(), Diagnostic> {
                     })?;
                 }
                 for field in component_schema.fields.values() {
-                    if field.required && !component.attributes.contains_key(&field.name) {
+                    if !entity.prefab
+                        && field.required
+                        && !component.attributes.contains_key(&field.name)
+                    {
                         return Err(Diagnostic::validation(
                             component.span,
                             format!(

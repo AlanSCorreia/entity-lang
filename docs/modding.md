@@ -46,6 +46,21 @@ um namespace único por mod para evitar colisões de IDs e símbolos.
 - Entidades podem conter entidades filhas.
 - `require` declara dependências de namespace; a resolução é do host.
 
+Entidades podem compor templates:
+
+```xml
+<entity id="base_guard" prefab="true" class="actor">
+  <component name="health" max="100" />
+</entity>
+<entity id="elite_guard" extends="base_guard" class="elite">
+  <component name="health" current="80" />
+</entity>
+```
+
+`extends` aceita id local ou qualificado; classes são unidas, atributos do filho
+sobrescrevem o pai e componentes são mesclados por nome. Ciclos e referências
+ausentes falham com `Diagnostic`.
+
 Com `version="2"`, um bloco `<schema>` opcional declara tipos e limites:
 
 ```xml
