@@ -141,20 +141,28 @@ impl Parser {
                 }
                 self.advance();
                 let span = self.span();
-                let value = match self.advance().kind {
+                let version_value = match self.advance().kind {
                     TokenKind::Number { value, unit: None } => value,
                     _ => return Err(Diagnostic::syntax(span, "version exige um número inteiro")),
                 };
-                if value.fract() != 0.0 || value != crate::version::SCHEMA_VERSION as f32 {
+                let parsed = if version_value.fract() == 0.0 {
+                    u32::try_from(version_value as i64).ok()
+                } else {
+                    None
+                };
+                let Some(parsed) = parsed else {
                     return Err(Diagnostic::syntax(
                         span,
-                        format!(
-                            "versão EBL não suportada: {value} (esperado {})",
-                            crate::version::SCHEMA_VERSION
-                        ),
+                        crate::version::unsupported_version_message("EBL", version_value),
+                    ));
+                };
+                if !crate::version::is_supported_schema_version(parsed) {
+                    return Err(Diagnostic::syntax(
+                        span,
+                        crate::version::unsupported_version_message("EBL", parsed),
                     ));
                 }
-                version = Some(crate::version::SCHEMA_VERSION);
+                version = Some(parsed);
                 self.skip_semicolons();
                 continue;
             }

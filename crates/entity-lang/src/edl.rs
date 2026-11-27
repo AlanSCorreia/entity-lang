@@ -382,13 +382,10 @@ fn parse_document(source: &str) -> Result<EdlDocument, Diagnostic> {
         .ok_or_else(|| Diagnostic::syntax(root.span, "<edl> sem version"))?
         .parse::<u32>()
         .map_err(|_| Diagnostic::syntax(root.span, "version inválida em <edl>"))?;
-    if version != crate::version::SCHEMA_VERSION {
+    if !crate::version::is_supported_schema_version(version) {
         return Err(Diagnostic::syntax(
             root.span,
-            format!(
-                "versão EDL não suportada: {version} (esperado {})",
-                crate::version::SCHEMA_VERSION
-            ),
+            crate::version::unsupported_version_message("EDL", version),
         ));
     }
     let namespace = root

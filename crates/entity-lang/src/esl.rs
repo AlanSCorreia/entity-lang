@@ -666,14 +666,11 @@ impl<'a> Parser<'a> {
                     self.position = value_end;
                     self.skip_whitespace();
                     self.expect_char(';', start)?;
-                    if value != crate::version::SCHEMA_VERSION {
+                    if !crate::version::is_supported_schema_version(value) {
                         return Err(self.error(
                             start,
                             value_end,
-                            format!(
-                                "versão ESL não suportada: {value} (esperado {})",
-                                crate::version::SCHEMA_VERSION
-                            ),
+                            crate::version::unsupported_version_message("ESL", value),
                         ));
                     }
                     version = Some(value);

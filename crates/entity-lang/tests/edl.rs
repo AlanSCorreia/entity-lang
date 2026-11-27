@@ -42,7 +42,9 @@ fn requires_explicit_version_and_rejects_duplicates() {
     assert_eq!(document.version, entity_lang::SCHEMA_VERSION);
 
     let unsupported = "<edl version=\"2\" namespace=\"core\"><body /></edl>";
-    assert!(parse_edl(unsupported).is_err());
+    let error = parse_edl(unsupported).expect_err("EDL v2 deve falhar");
+    assert!(error.message.contains("não suportada: 2"));
+    assert!(error.message.contains("suportado:"));
 
     let duplicate = "<edl version=\"1\" version=\"1\" namespace=\"core\"><body /></edl>";
     assert!(parse_edl(duplicate).is_err());

@@ -39,7 +39,8 @@ um namespace único por mod para evitar colisões de IDs e símbolos.
 </edl>
 ```
 
-- `version` é obrigatório e deve ser igual a `SCHEMA_VERSION`.
+- `version` é obrigatório e deve estar na faixa suportada
+  (`SUPPORTED_SCHEMA_VERSIONS`).
 - O namespace qualifica IDs (`meumod:guard`).
 - `component` é livre: o host interpreta os atributos.
 - Entidades podem conter entidades filhas.

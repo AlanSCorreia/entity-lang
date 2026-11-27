@@ -38,8 +38,9 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
 - Autocomplete de `NAMESPACE::valor` (engine + CLI `entity-lang-complete`).
 - Trace opcional por módulo/handler (`TickConfig::trace`, `TickReport::trace`).
 - Perfil de custo por handler (`Instance::enable_profiling`, `CostProfile`).
-- Schema versionado (`SCHEMA_VERSION = 1`) com `version` no EBL, `@version` no
-  ESL e política de depreciação documentada.
+- Schema versionado (`SCHEMA_VERSION = 1`, faixa pública
+  `MIN_SCHEMA_VERSION..=MAX_SCHEMA_VERSION`) com `version` no EBL, `@version`
+  no ESL e política de depreciação documentada.
 - Golden files EDL/ESL/EBL e testes de compatibilidade/format/idempotência.
 - Guias de modding e sandbox para conteúdo de terceiros.
 - Crates preparados para publicação (README/LICENSE por crate, metadados e

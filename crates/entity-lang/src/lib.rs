@@ -23,7 +23,7 @@ pub use catalog::SymbolCatalog;
 pub use completion::{completions, symbol_context, Completion, SymbolContext};
 pub use ebl::{parse_ebl, validate_ebl, EblModule};
 pub use edl::{parse_edl, EdlDocument};
-pub use error::{Diagnostic, ErrorKind};
+pub use error::{Diagnostic, Diagnostics, ErrorKind};
 pub use esl::{parse_esl, EslContext, EslDomain, EslStylesheet, EslValue};
 pub use format::{format_ebl, format_edl, format_esl, format_source, Language};
 pub use interner::{SymbolId, SymbolInterner};
@@ -33,4 +33,7 @@ pub use runtime::{
     Value,
 };
 pub use span::Span;
-pub use version::SCHEMA_VERSION;
+pub use version::{
+    is_supported_schema_version, MAX_SCHEMA_VERSION, MIN_SCHEMA_VERSION, SCHEMA_VERSION,
+    SUPPORTED_SCHEMA_VERSIONS,
+};

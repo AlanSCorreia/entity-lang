@@ -22,7 +22,8 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 ```
 
 - A raiz é `<edl version="1" namespace="...">`.
-- `version` é obrigatório e deve ser igual a `SCHEMA_VERSION` (atualmente `1`).
+- `version` é obrigatório e deve estar em `SUPPORTED_SCHEMA_VERSIONS`
+  (atualmente apenas `1`).
 - `namespace` qualifica IDs (`core:player`); quando omitido, usa `core`.
 - `header` é opcional; `meta` e `require` vivem nele.
 - `body` contém `entity`.
