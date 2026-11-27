@@ -70,7 +70,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 
 - [x] ESL `@version 2` com `calc()`, `var(--x)` e `clamp()` (sem colidir com `Symbol`).
 - [x] Avaliador determinístico com detecção de ciclo e profundidade máxima.
-- [ ] Custom properties e cascata de `var()`.
+- [x] Custom properties e cascata de `var()`.
 - [ ] `@layer` e política `@cascade strict` (opt-in).
 - [ ] Valores tipados (`color`, enum, referência, range) contra o schema.
 - [ ] Formatter, autocomplete e golden files para a sintaxe v2.

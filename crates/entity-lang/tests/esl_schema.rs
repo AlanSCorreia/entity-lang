@@ -51,6 +51,12 @@ entity.actor { tint: "#ffcc00"; tint: #000; label: "Hero"; alive: true; opacity:
 }
 
 #[test]
+fn skips_custom_property_declarations() {
+    let sheet = stylesheet("stats", "--boost: 2; health: 50;");
+    validate_esl_against(&sheet, &schema()).expect("custom properties não são campos do schema");
+}
+
+#[test]
 fn expressions_require_evaluation_before_schema_validation() {
     expect_error(
         "stats",

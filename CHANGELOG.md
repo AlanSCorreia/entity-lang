@@ -6,11 +6,14 @@
   `EslValue::Expression` em vez de `EslValue::Symbol`. Consumidores que já
   usavam `@version 2` e dependiam de `as_str`/`resolve_symbol` para essas formas
   precisam tratar a nova variante. Arquivos v1 e sem cabeçalho não mudam.
-- Até a cascata de custom properties ser integrada, `validate_esl_against`
-  rejeita expressões com diagnóstico explícito.
+- `validate_esl_against` continua rejeitando expressões até a validação tipada
+  contra schema (declarações de custom property são ignoradas).
 - ESL v2 ganha `EslEvaluator`: avalia `calc()`/`clamp()`/`var()` com mapa
   determinístico de custom properties, limite de profundidade e detecção de
-  ciclo. A cascata de custom properties ainda não está integrada.
+  ciclo.
+- Cascata de custom properties (`--nome`) por especificidade/ordem, integrada a
+  `resolve_number`/`resolve_visual` (e variantes `try_*`) e `resolve_symbol`.
+  `validate_esl_against` ignora declarações de custom property.
 
 ## 0.1.0 — 2026-11-26
 

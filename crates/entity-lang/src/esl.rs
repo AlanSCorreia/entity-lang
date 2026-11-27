@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::error::Diagnostic;
+use crate::esl_eval::{EslEvalError, EslEvaluator};
 use crate::schema::{FieldSchema, FieldType, SchemaCatalog};
 use crate::span::{SourceMap, Span};
 
@@ -277,72 +278,150 @@ impl EslStylesheet {
             .flat_map(|block| block.rules.iter())
     }
 
+    /// Returns the cascaded custom properties matching `context`.
+    ///
+    /// Custom properties are not domain-scoped: declarations from every block
+    /// participate. The highest selector specificity wins; ties use document
+    /// order (the last matching declaration). Values keep their raw form,
+    /// including expressions, so `var()` chains are resolved lazily by
+    /// [`EslEvaluator`].
+    pub fn custom_properties(&self, context: &EslContext<'_>) -> BTreeMap<String, EslValue> {
+        let mut best: BTreeMap<String, (u32, EslValue)> = BTreeMap::new();
+        for rule in self.blocks.iter().flat_map(|block| block.rules.iter()) {
+            if !selector_matches(&rule.selector, context) {
+                continue;
+            }
+            for declaration in &rule.declarations {
+                if !declaration.property.starts_with("--") {
+                    continue;
+                }
+                let replace = best
+                    .get(&declaration.property)
+                    .is_none_or(|(specificity, _)| rule.selector.specificity >= *specificity);
+                if replace {
+                    best.insert(
+                        declaration.property.clone(),
+                        (rule.selector.specificity, declaration.value.clone()),
+                    );
+                }
+            }
+        }
+        best.into_iter()
+            .map(|(name, (_, value))| (name, value))
+            .collect()
+    }
+
     /// Resolves a numeric stat using `(base + sum(adds)) * product(multiplies)`.
+    ///
+    /// Expressions are evaluated with [`Self::custom_properties`]. If evaluation
+    /// fails, the whole resolution falls back to `default_base`; use
+    /// [`Self::try_resolve_number`] to observe the error.
     pub fn resolve_number(
         &self,
         context: &EslContext<'_>,
         property: &str,
         default_base: f32,
     ) -> f32 {
-        let mut best_specificity = 0u32;
-        let mut has_base = false;
-        let mut base = default_base;
+        self.try_resolve_number(context, property, default_base)
+            .unwrap_or(default_base)
+    }
+
+    /// Fallible variant of [`Self::resolve_number`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EslEvalError`] when a matching expression cannot be evaluated
+    /// (missing or cyclic custom property, depth limit, invalid arithmetic).
+    pub fn try_resolve_number(
+        &self,
+        context: &EslContext<'_>,
+        property: &str,
+        default_base: f32,
+    ) -> Result<f32, EslEvalError> {
+        let variables = self.custom_properties(context);
+        let evaluator = EslEvaluator::new(&variables);
+        let mut candidates: Vec<(u32, usize, &EslValue)> = Vec::new();
         let mut additive_sum = 0.0f32;
         let mut multiplier = 1.0f32;
+        let mut order = 0usize;
 
         for rule in self.rules(EslDomain::Stats) {
-            if !rule.selector.matches(
-                context.tag,
-                context.id,
-                context.classes,
-                context.states,
-                context.attributes,
-            ) {
+            if !selector_matches(&rule.selector, context) {
                 continue;
             }
             for declaration in &rule.declarations {
                 if declaration.property != property {
                     continue;
                 }
-                match declaration.value {
-                    EslValue::Number(value) | EslValue::Unit { value, .. } => {
-                        if !has_base || rule.selector.specificity >= best_specificity {
-                            best_specificity = rule.selector.specificity;
-                            base = value;
-                            has_base = true;
-                        }
+                match &declaration.value {
+                    EslValue::Add(value) => additive_sum += *value,
+                    EslValue::Multiply(value) => multiplier *= *value,
+                    EslValue::Number(_)
+                    | EslValue::Percentage(_)
+                    | EslValue::Unit { .. }
+                    | EslValue::Expression(_) => {
+                        candidates.push((rule.selector.specificity, order, &declaration.value))
                     }
-                    EslValue::Percentage(value) => {
-                        if !has_base || rule.selector.specificity >= best_specificity {
-                            best_specificity = rule.selector.specificity;
-                            base = value / 100.0;
-                            has_base = true;
-                        }
-                    }
-                    EslValue::Add(value) => additive_sum += value,
-                    EslValue::Multiply(value) => multiplier *= value,
-                    // Expressions become resolvable when the evaluator lands; until
-                    // then they do not contribute to the numeric cascade.
-                    EslValue::Expression(_) => {}
                     EslValue::Bool(_) | EslValue::String(_) | EslValue::Symbol(_) => {}
                 }
+                order += 1;
             }
         }
 
-        (base + additive_sum) * multiplier
+        // Highest specificity first; ties use the last declaration. Evaluate in
+        // that order and stop at the first numeric candidate, so a broken
+        // low-priority expression cannot poison the winning base.
+        candidates.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+
+        let mut base = default_base;
+        for (_, _, value) in candidates {
+            let evaluated = evaluated_value(&evaluator, value)?;
+            match evaluated {
+                EslValue::Number(value) | EslValue::Unit { value, .. } => {
+                    base = value;
+                    break;
+                }
+                EslValue::Percentage(value) => {
+                    base = value / 100.0;
+                    break;
+                }
+                // Non-numeric stats values do not replace the base.
+                EslValue::Add(_)
+                | EslValue::Multiply(_)
+                | EslValue::Bool(_)
+                | EslValue::String(_)
+                | EslValue::Symbol(_)
+                | EslValue::Expression(_) => {}
+            }
+        }
+
+        Ok((base + additive_sum) * multiplier)
     }
 
     /// Resolves the highest-specificity visual value. Ties use declaration order.
+    ///
+    /// Expressions are evaluated with [`Self::custom_properties`]. If the winning
+    /// expression fails to evaluate, returns `None`; use
+    /// [`Self::try_resolve_visual`] to observe the error.
     pub fn resolve_visual(&self, context: &EslContext<'_>, property: &str) -> Option<EslValue> {
+        self.try_resolve_visual(context, property).ok().flatten()
+    }
+
+    /// Fallible variant of [`Self::resolve_visual`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`EslEvalError`] when the winning expression cannot be evaluated.
+    pub fn try_resolve_visual(
+        &self,
+        context: &EslContext<'_>,
+        property: &str,
+    ) -> Result<Option<EslValue>, EslEvalError> {
+        let variables = self.custom_properties(context);
+        let evaluator = EslEvaluator::new(&variables);
         let mut best: Option<(u32, &EslValue)> = None;
         for rule in self.rules(EslDomain::Visual) {
-            if !rule.selector.matches(
-                context.tag,
-                context.id,
-                context.classes,
-                context.states,
-                context.attributes,
-            ) {
+            if !selector_matches(&rule.selector, context) {
                 continue;
             }
             for declaration in &rule.declarations {
@@ -354,12 +433,36 @@ impl EslStylesheet {
                 }
             }
         }
-        best.map(|(_, value)| value.clone())
+
+        match best {
+            Some((_, value)) => evaluated_value(&evaluator, value).map(Some),
+            None => Ok(None),
+        }
     }
 
     pub fn resolve_symbol(&self, context: &EslContext<'_>, property: &str) -> Option<String> {
         self.resolve_visual(context, property)
             .and_then(|value| value.as_str().map(str::to_string))
+    }
+}
+
+fn selector_matches(selector: &EslSelector, context: &EslContext<'_>) -> bool {
+    selector.matches(
+        context.tag,
+        context.id,
+        context.classes,
+        context.states,
+        context.attributes,
+    )
+}
+
+fn evaluated_value(
+    evaluator: &EslEvaluator<'_>,
+    value: &EslValue,
+) -> Result<EslValue, EslEvalError> {
+    match value {
+        EslValue::Expression(expression) => evaluator.evaluate(expression),
+        value => Ok(value.clone()),
     }
 }
 
@@ -1168,6 +1271,7 @@ pub fn validate_esl(stylesheet: &EslStylesheet) -> Result<(), Diagnostic> {
 /// keeps shared property names usable across components.
 ///
 /// - Unknown properties are rejected.
+/// - Custom properties (`--name`) are not schema fields and are skipped.
 /// - `stats` only accepts numeric fields; `visual` accepts any field type.
 /// - Numeric modifiers (`+`/`*`) are valid only in `stats`.
 /// - Values must match the field type and, for numeric fields, its unit and
@@ -1190,6 +1294,9 @@ pub fn validate_esl_against(
     for block in &stylesheet.blocks {
         for rule in &block.rules {
             for declaration in &rule.declarations {
+                if declaration.property.starts_with("--") {
+                    continue;
+                }
                 validate_declaration(block.domain, declaration, schema)?;
             }
         }

@@ -225,9 +225,9 @@ entity.actor {
 - No AST, as expressões são `EslValue::Expression(EslExpression)`, com
   `EslExpression::{Number, Percentage, Unit, Var, Calc, Clamp, Binary, Unary}`.
 - Declarações de custom property (`--accent: ...;`) são propriedades comuns do
-  ponto de vista sintático; validação de schema, cascata e avaliação de `var()`
-  são etapas seguintes do roadmap. Por isso `validate_esl_against` rejeita
-  expressões por enquanto com um diagnóstico explícito.
+  ponto de vista sintático; a cascata e a avaliação de `var()` estão descritas
+  abaixo. `validate_esl_against` ainda rejeita expressões até a etapa de valores
+  tipados e ignora declarações `--nome`, que não são campos de schema.
 
 ### Avaliação (ESL v2)
 
@@ -254,8 +254,44 @@ valores concretos ou outras expressões; o avaliador:
 - Pode devolver valores não numéricos quando `var()` aponta para string, bool
   ou símbolo; operações aritméticas com esses valores falham.
 
-A escolha de qual declaração de custom property vence para um sujeito (cascata)
-é a etapa seguinte; o host monta o mapa e o avaliador apenas o consulta.
+A escolha de qual declaração de custom property vence para um sujeito é feita
+por `EslStylesheet::custom_properties(context)`:
+
+```css
+@version 2;
+
+@domain stats;
+entity { --base: 10; }
+entity.actor { --base: 20; }
+entity.actor.hero { --base: 40; }
+
+@domain visual;
+entity.actor {
+  --scale: 1.5;
+  tint: var(--accent);
+}
+entity { --accent: "#ffcc00"; }
+```
+
+- Custom properties **não são escopadas por domínio**: declarações de `stats` e
+  `visual` participam da mesma cascata.
+- Vence a maior especificidade do seletor; em empate, a última declaração na
+  ordem do documento vence.
+- `custom_properties` retorna um `BTreeMap<String, EslValue>` determinístico com
+  os valores crus (expressões incluídas); `var()` é resolvido sob demanda pelo
+  avaliador, com detecção de ciclo e profundidade.
+- `try_resolve_number` e `try_resolve_visual` avaliam expressões/custom
+  properties e retornam `EslEvalError`. As variantes infalíveis
+  (`resolve_number`/`resolve_visual`) usam `default_base`/`None` quando a
+  avaliação falha, preservando a API anterior.
+- Erros de declarações que não podem mais vencer a cascata são ignorados; só a
+  avaliação de candidatos vencedores pode retornar erro. Em `stats`, valores não
+  numéricos (string/símbolo/bool) não substituem a base numérica.
+- Custom properties com modificador (`--x: +2` ou `--x: *2`) não são valores
+  avaliáveis; referenciá-las com `var()` retorna `InvalidVariable`.
+- `resolve_symbol` também enxerga `var()` resolvido para string.
+- `validate_esl_against` ignora declarações `--nome`; expressões continuam
+  rejeitadas até a validação tipada contra schema.
 
 ### Validação contra schema
 
