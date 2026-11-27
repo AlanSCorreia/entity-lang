@@ -35,7 +35,8 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
   (patrulha, combate e busca).
 - Formatter de layout para EDL/ESL/EBL e CLI `entity-lang-fmt` com `--check`.
 - Diagnósticos com spans em parsers, validação e runtime.
-- Autocomplete de `NAMESPACE::valor` (engine + CLI `entity-lang-complete`).
+- Autocomplete de `NAMESPACE::valor` e de componentes/campos do schema
+  (engine + CLI `entity-lang-complete`).
 - Trace opcional por módulo/handler (`TickConfig::trace`, `TickReport::trace`).
 - Perfil de custo por handler (`Instance::enable_profiling`, `CostProfile`).
 - Schema versionado (`SCHEMA_VERSION = 1`, faixa pública

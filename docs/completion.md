@@ -1,7 +1,8 @@
-# Autocomplete de `NAMESPACE::valor`
+# Autocomplete de símbolos e schema
 
 O core inclui um engine de autocomplete para símbolos EBL/ESL no formato
-`NAMESPACE::valor`, além da CLI `entity-lang-complete`.
+`NAMESPACE::valor` e para nomes de componentes/campos a partir de um
+`SchemaCatalog`, além da CLI `entity-lang-complete`.
 
 ## Biblioteca
 
@@ -33,6 +34,23 @@ assert_eq!(items[0].label, "woodcutting");
   podem ser enumerados.
 - A ordem é determinística (`BTreeSet`).
 
+## Completions de schema
+
+```rust
+use entity_lang::{schema_completions, Language, SchemaCatalog};
+
+let items = schema_completions(source, offset, &schema, Language::Esl);
+```
+
+- Em EDL, completa o atributo `name` de `<component ...>` com os componentes do
+  schema.
+- Em ESL, completa propriedades dentro do corpo de uma regra. Em `stats` só
+  campos numéricos são sugeridos; `visual` oferece todos os tipos.
+- `SchemaCompletion::replace_start`/`replace_end` delimitam o nome atual.
+- Os resultados são ordenados e deduplicados; nomes de campo compartilhados
+  entre componentes aparecem uma vez.
+- EBL não consome schema e retorna lista vazia.
+
 ## CLI
 
 ```bash
@@ -42,15 +60,25 @@ cargo run -p entity-lang --bin entity-lang-complete -- \
   --value SKILL::smithing
 ```
 
+```bash
+cargo run -p entity-lang --bin entity-lang-complete -- \
+  arquivo.esl 42 --schema assets/core.edl
+```
+
 Imprime um valor por linha. Exit `0` em sucesso; `2` para argumentos, leitura ou
-offset inválidos.
+offset inválidos. Com `--schema`, o EDL é lido e o catálogo vem do bloco
+`<schema>` (ou da inferência v1); completions de símbolo têm precedência e as de
+schema são usadas quando não há símbolo no cursor.
 
 ## Limitações desta versão
 
 - Não há transporte LSP completo; o engine/CLI é a base para um servidor LSP
   futuro.
-- O contexto é léxico: não verifica se o cursor está dentro de string/comentário.
+- O contexto de símbolos é léxico e não verifica se o cursor está dentro de
+  string/comentário; completions de schema em ESL ignoram strings/comentários.
 - Só completa o valor depois de `NAMESPACE::`; não completa namespaces nem
   sugestões fora de símbolos.
+- Completions de schema também são lexicais: exigem o atributo `name` fechado em
+  EDL e não validam o arquivo inteiro.
 - O catálogo precisa ser fornecido pelo host/CLI; não há leitura automática de
   `Cargo.toml` ou assets.

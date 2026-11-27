@@ -1,0 +1,18 @@
+<edl version="2" namespace="golden">
+<schema>
+<component name="health">
+<field name="max" type="int" min="0" max="100" required="true" default="100" />
+<field name="speed" type="float" min="0" unit="units/s" />
+<field name="tint" type="color" />
+</component>
+<component name="marker" />
+</schema>
+<header>
+<meta name="title" value="Schema Golden" />
+</header>
+<body>
+<entity id="player" class="actor">
+<component name="health" max="80" speed="4.5" tint="#00ff00" />
+</entity>
+</body>
+</edl>

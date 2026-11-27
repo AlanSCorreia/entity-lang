@@ -81,6 +81,13 @@ fn formats_edl_and_preserves_comments() {
 }
 
 #[test]
+fn formatter_rejects_invalid_v2_schema() {
+    let source = r#"<edl version="2"><schema><component name="a"><field name="x" type="u8" /></component></schema><body /></edl>"#;
+    let error = format_edl(source).expect_err("schema inválido");
+    assert!(error.message.contains("tipo de campo desconhecido"));
+}
+
+#[test]
 fn formats_esl_and_preserves_strings_and_comments() {
     let formatted = format_esl(ESL).expect("ESL válido");
     assert_eq!(formatted, ESL_FORMATTED);

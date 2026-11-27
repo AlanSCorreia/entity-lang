@@ -5,6 +5,7 @@ Fixtures canônicas em `crates/entity-lang/tests/golden/`:
 | Arquivo | Cobre |
 |---|---|
 | `core.edl` + `.golden` | header, entidades, componentes, hierarquia e namespaces |
+| `schema_v2.edl` + `.golden` | EDL v2 com `<schema>`, tipos, limites, unidade e validação |
 | `theme.esl` + `.golden` | `@version`, domínios, seletores, cascata stats/visual |
 | `bandit.ebl` + `.golden` | `version`, memória, senses, estados, handlers, timers e transação |
 | `legacy.esl` / `legacy.ebl` | ausência de cabeçalho → versão atual |

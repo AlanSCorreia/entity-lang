@@ -55,7 +55,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 - [x] EDL v2: bloco `<schema>` com `<component>`/`<field>` e `EdlDocument.schema`.
 - [x] Validação tipada do EDL (tipo, `min`/`max`, `required`, `default`, campo desconhecido).
 - [x] `validate_esl_against`: propriedade, domínio, unidade e faixa contra o schema.
-- [ ] Formatter e autocomplete cientes do schema; golden files v2.
+- [x] Formatter e autocomplete cientes do schema; golden files v2.
 - [ ] Documentar o schema em `docs/language-spec.md` e `docs/bevy-integration.md`.
 
 ## 1.2 — Composição EDL (planejada)

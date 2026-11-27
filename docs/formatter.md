@@ -32,7 +32,8 @@ let formatted = format_source(Language::Ebl, source)?;
 
 `Language::from_path`/`from_extension` detectam a linguagem. Toda função formata
 e valida o resultado com o parser correspondente; erros retornam
-[`Diagnostic`](../crates/entity-lang/src/error.rs).
+[`Diagnostic`](../crates/entity-lang/src/error.rs). No EDL v2, essa validação
+inclui o bloco `<schema>` e a checagem tipada das instâncias.
 
 ## O que o formatter normaliza
 
@@ -59,6 +60,8 @@ e valida o resultado com o parser correspondente; erros retornam
   reindentação.
 - O formatter é conservador: prefere não mexer no conteúdo a inventar uma
   formatação diferente da intenção original.
+- O layout do bloco `<schema>` do EDL v2 é o mesmo de qualquer tag; o formatter
+  valida o schema, mas não o reescreve nem aplica defaults.
 
 Essas limitações são intencionais na primeira versão; um pretty-printer
 completo baseado em AST pode vir depois.

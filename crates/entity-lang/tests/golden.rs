@@ -7,6 +7,8 @@ use entity_lang::{
 
 const EDL: &str = include_str!("golden/core.edl");
 const EDL_GOLDEN: &str = include_str!("golden/core.edl.golden");
+const EDL_V2: &str = include_str!("golden/schema_v2.edl");
+const EDL_V2_GOLDEN: &str = include_str!("golden/schema_v2.edl.golden");
 const ESL: &str = include_str!("golden/theme.esl");
 const ESL_GOLDEN: &str = include_str!("golden/theme.esl.golden");
 const EBL: &str = include_str!("golden/bandit.ebl");
@@ -28,6 +30,32 @@ fn golden_edl_parses_and_formats_stably() {
     let formatted = format_edl(EDL).expect("format EDL");
     assert_eq!(formatted, EDL_GOLDEN);
     assert_eq!(format_edl(EDL_GOLDEN).expect("idempotente"), EDL_GOLDEN);
+}
+
+#[test]
+fn golden_edl_v2_parses_formats_and_validates_stably() {
+    let document = parse_edl(EDL_V2).expect("EDL v2 golden");
+    assert_eq!(document.version, 2);
+    let schema = document.schema.as_ref().expect("schema explícito");
+    assert_eq!(schema.len(), 2);
+    let health = schema.component("health").expect("health");
+    assert_eq!(
+        health.field("speed").expect("speed").unit.as_deref(),
+        Some("units/s")
+    );
+    assert!(health.field("max").expect("max").required);
+    assert!(schema
+        .component("marker")
+        .expect("marker")
+        .fields
+        .is_empty());
+
+    let formatted = format_edl(EDL_V2).expect("format EDL v2");
+    assert_eq!(formatted, EDL_V2_GOLDEN);
+    assert_eq!(
+        format_edl(EDL_V2_GOLDEN).expect("idempotente"),
+        EDL_V2_GOLDEN
+    );
 }
 
 #[test]
