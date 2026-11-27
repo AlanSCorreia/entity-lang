@@ -6,6 +6,7 @@
 //! authoritative source and this inference remains the v1 fallback.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 
 use crate::edl::EdlDocument;
 
@@ -53,6 +54,38 @@ impl FieldType {
     }
 }
 
+/// Error returned when a raw value is rejected by a [`FieldSchema`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum FieldValueError {
+    /// The value does not parse as the field type.
+    InvalidType { expected: FieldType, value: String },
+    /// The numeric value is below the field minimum.
+    BelowMinimum { minimum: f64, value: f64 },
+    /// The numeric value is above the field maximum.
+    AboveMaximum { maximum: f64, value: f64 },
+}
+
+impl fmt::Display for FieldValueError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidType { expected, value } => write!(
+                formatter,
+                "tipo inválido: esperado {}, encontrado '{value}'",
+                expected.name()
+            ),
+            Self::BelowMinimum { minimum, value } => {
+                write!(formatter, "valor {value} abaixo do mínimo {minimum}")
+            }
+            Self::AboveMaximum { maximum, value } => {
+                write!(formatter, "valor {value} acima do máximo {maximum}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FieldValueError {}
+
 /// Schema of one component field.
 ///
 /// Numeric bounds are stored as `f64`, so integers above 2^53 lose precision.
@@ -64,12 +97,21 @@ pub struct FieldSchema {
     /// Inferred or declared value type.
     pub ty: FieldType,
     /// Inclusive lower bound for numeric fields.
+    ///
+    /// Ignored for non-numeric types; the EDL parser rejects bounds there.
     pub min: Option<f64>,
     /// Inclusive upper bound for numeric fields.
+    ///
+    /// Ignored for non-numeric types; the EDL parser rejects bounds there.
     pub max: Option<f64>,
     /// Whether every component instance must provide the field.
+    ///
+    /// Takes precedence over [`Self::default`]: an instance missing a required
+    /// field is still invalid.
     pub required: bool,
-    /// Default value used when the field is omitted.
+    /// Default value declared for the field.
+    ///
+    /// Validated against type and bounds, but not injected into instances.
     pub default: Option<String>,
 }
 
@@ -104,10 +146,88 @@ impl FieldSchema {
         self
     }
 
-    /// Sets the default value applied when the field is omitted.
+    /// Sets the declared default value.
+    ///
+    /// The value is validated against the field type and bounds, but is not
+    /// injected into component instances.
     pub fn with_default(mut self, default: impl Into<String>) -> Self {
         self.default = Some(default.into());
         self
+    }
+
+    /// Validates a raw attribute value against type and numeric bounds.
+    ///
+    /// `required` is checked at the component level, where presence is known.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`FieldValueError::InvalidType`] when the value does not parse
+    /// as [`Self::ty`], or a bound error when a numeric value falls outside
+    /// [`Self::min`]/[`Self::max`].
+    pub fn validate(&self, value: &str) -> Result<(), FieldValueError> {
+        let number = match self.ty {
+            FieldType::Bool => {
+                return if matches!(value, "true" | "false") {
+                    Ok(())
+                } else {
+                    Err(FieldValueError::InvalidType {
+                        expected: self.ty,
+                        value: value.to_string(),
+                    })
+                };
+            }
+            FieldType::Integer => {
+                Some(
+                    value
+                        .parse::<i64>()
+                        .map_err(|_| FieldValueError::InvalidType {
+                            expected: self.ty,
+                            value: value.to_string(),
+                        })? as f64,
+                )
+            }
+            FieldType::Float => Some(
+                value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|number| number.is_finite())
+                    .ok_or(FieldValueError::InvalidType {
+                        expected: self.ty,
+                        value: value.to_string(),
+                    })?,
+            ),
+            FieldType::Color => {
+                return if is_color(value) {
+                    Ok(())
+                } else {
+                    Err(FieldValueError::InvalidType {
+                        expected: self.ty,
+                        value: value.to_string(),
+                    })
+                };
+            }
+            FieldType::String => return Ok(()),
+        };
+
+        if let Some(number) = number {
+            if let Some(minimum) = self.min {
+                if number < minimum {
+                    return Err(FieldValueError::BelowMinimum {
+                        minimum,
+                        value: number,
+                    });
+                }
+            }
+            if let Some(maximum) = self.max {
+                if number > maximum {
+                    return Err(FieldValueError::AboveMaximum {
+                        maximum,
+                        value: number,
+                    });
+                }
+            }
+        }
+        Ok(())
     }
 }
 

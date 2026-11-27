@@ -597,6 +597,14 @@ fn parse_schema_field(node: &Node) -> Result<FieldSchema, Diagnostic> {
         };
     }
     field.default = node.attributes.get("default").cloned();
+    if let Some(default) = &field.default {
+        field.validate(default).map_err(|error| {
+            Diagnostic::validation(
+                node.span,
+                format!("default inválido para campo '{name}': {error}"),
+            )
+        })?;
+    }
     Ok(field)
 }
 
@@ -652,6 +660,11 @@ pub fn parse_edl(source: &str) -> Result<EdlDocument, Diagnostic> {
 }
 
 /// Validates uniqueness and cross-references that do not depend on external files.
+///
+/// When the document declares an explicit `<schema>`, component instances are
+/// also validated against it: known fields must match type and numeric bounds,
+/// required fields must be present and unknown fields are rejected. Components
+/// that are not declared in the schema are left untouched.
 pub fn validate_edl(document: &EdlDocument) -> Result<(), Diagnostic> {
     let mut ids = BTreeSet::new();
     for entity in document.entities() {
@@ -668,5 +681,44 @@ pub fn validate_edl(document: &EdlDocument) -> Result<(), Diagnostic> {
             ));
         }
     }
+
+    if let Some(schema) = &document.schema {
+        for entity in document.entities() {
+            for component in &entity.components {
+                let Some(component_schema) = schema.component(&component.name) else {
+                    continue;
+                };
+                for (name, value) in &component.attributes {
+                    let Some(field) = component_schema.field(name) else {
+                        return Err(Diagnostic::validation(
+                            component.span,
+                            format!(
+                                "campo desconhecido '{name}' no componente '{}'",
+                                component.name
+                            ),
+                        ));
+                    };
+                    field.validate(value).map_err(|error| {
+                        Diagnostic::validation(
+                            component.span,
+                            format!("campo '{name}' do componente '{}': {error}", component.name),
+                        )
+                    })?;
+                }
+                for field in component_schema.fields.values() {
+                    if field.required && !component.attributes.contains_key(&field.name) {
+                        return Err(Diagnostic::validation(
+                            component.span,
+                            format!(
+                                "campo obrigatório ausente: '{}' no componente '{}'",
+                                field.name, component.name
+                            ),
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
     Ok(())
 }

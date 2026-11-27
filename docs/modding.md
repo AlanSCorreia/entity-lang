@@ -62,7 +62,9 @@ Com `version="2"`, um bloco `<schema>` opcional declara tipos e limites:
 ```
 
 Tipos aceitos: `bool`, `int`/`integer`, `float`, `color` e `string`. O bloco
-`<schema>` só é válido em v2; arquivos v1 seguem funcionando.
+`<schema>` só é válido em v2; arquivos v1 seguem funcionando. Instâncias de
+componentes declarados passam a ser validadas (tipo, `min`/`max`, `required` e
+campos desconhecidos), e `default` é checado contra o tipo na declaração.
 
 ## ESL
 

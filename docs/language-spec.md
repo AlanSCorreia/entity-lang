@@ -62,6 +62,12 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 - `min`/`max` só valem para `int`/`float`, com `min <= max`; em `int` os
   limites devem ser inteiros.
 - `required="true|false"` (default `false`); `default` guarda o valor bruto.
+- `required` controla a presença na instância e pode coexistir com `default`.
+- `default` é validado contra o tipo e os limites na declaração; ele não é
+  injetado nas instâncias automaticamente.
+- Instâncias de componentes declarados são validadas: tipos, `min`/`max`,
+  `required` e campos desconhecidos. Componentes não declarados no schema não
+  passam por validação tipada.
 - Atributos desconhecidos em `<schema>`/`<component>`/`<field>` e tags fora do
   formato são erro.
 - `EdlDocument.schema` expõe `Option<SchemaCatalog>`; quando presente,

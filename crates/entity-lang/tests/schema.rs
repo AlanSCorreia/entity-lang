@@ -1,4 +1,6 @@
-use entity_lang::{parse_edl, ComponentSchema, FieldSchema, FieldType, SchemaCatalog};
+use entity_lang::{
+    parse_edl, ComponentSchema, FieldSchema, FieldType, FieldValueError, SchemaCatalog,
+};
 
 fn parse(source: &str) -> entity_lang::EdlDocument {
     parse_edl(source).expect("EDL válido")
@@ -165,6 +167,43 @@ fn from_edl_merges_numeric_types_and_falls_back_to_string_on_conflict() {
 }
 
 #[test]
+fn field_schema_validates_type_and_bounds() {
+    let field = FieldSchema::new("max", FieldType::Integer)
+        .with_min(0.0)
+        .with_max(10.0);
+
+    assert!(field.validate("0").is_ok());
+    assert!(field.validate("10").is_ok());
+    assert_eq!(
+        field.validate("11"),
+        Err(FieldValueError::AboveMaximum {
+            maximum: 10.0,
+            value: 11.0,
+        })
+    );
+    assert_eq!(
+        field.validate("-1"),
+        Err(FieldValueError::BelowMinimum {
+            minimum: 0.0,
+            value: -1.0,
+        })
+    );
+    assert_eq!(
+        field.validate("1.5"),
+        Err(FieldValueError::InvalidType {
+            expected: FieldType::Integer,
+            value: "1.5".to_string(),
+        })
+    );
+
+    let float = FieldSchema::new("speed", FieldType::Float);
+    assert!(float.validate("2").is_ok());
+    assert!(float.validate("2.5").is_ok());
+    assert!(float.validate("inf").is_err());
+    assert!(float.validate("x").is_err());
+}
+
+#[test]
 fn field_type_names_roundtrip() {
     for ty in [
         FieldType::Bool,
@@ -185,13 +224,12 @@ fn from_edl_uses_explicit_schema_over_inference() {
         r#"<edl version="2"><schema>
 <component name="health"><field name="max" type="string" required="true" /></component>
 </schema><body>
-<entity id="a"><component name="health" max="10" extra="inferido" /></entity>
+<entity id="a"><component name="health" max="10" /></entity>
 </body></edl>"#,
     );
     let catalog = SchemaCatalog::from_edl(&document);
     let health = catalog.component("health").expect("health explícito");
     assert_eq!(health.fields.len(), 1);
-    assert!(health.field("extra").is_none());
     let max = health.field("max").expect("campo max");
     assert_eq!(max.ty, FieldType::String);
     assert!(max.required);

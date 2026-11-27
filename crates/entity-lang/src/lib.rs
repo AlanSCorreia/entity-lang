@@ -33,7 +33,7 @@ pub use runtime::{
     Instance, Runtime, TickConfig, TickReport, TimerKind, TraceEvent, Transition, TransitionReason,
     Value,
 };
-pub use schema::{ComponentSchema, FieldSchema, FieldType, SchemaCatalog};
+pub use schema::{ComponentSchema, FieldSchema, FieldType, FieldValueError, SchemaCatalog};
 pub use span::Span;
 pub use version::{
     is_supported_schema_version, MAX_SCHEMA_VERSION, MIN_SCHEMA_VERSION, SCHEMA_VERSION,
