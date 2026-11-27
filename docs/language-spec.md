@@ -73,7 +73,9 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 - Atributos desconhecidos em `<schema>`/`<component>`/`<field>` e tags fora do
   formato são erro.
 - `EdlDocument.schema` expõe `Option<SchemaCatalog>`; quando presente,
-  `SchemaCatalog::from_edl` o devolve sem inferência.
+  `SchemaCatalog::from_edl` o devolve sem inferência. O carregamento Bevy e um
+  exemplo de validação ESL estão em
+  [`bevy-integration.md`](bevy-integration.md#schema-de-componentes-edl-v2).
 
 ### Schema em runtime
 

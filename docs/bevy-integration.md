@@ -60,6 +60,74 @@ fn use_content(
 }
 ```
 
+## Schema de componentes (EDL v2)
+
+O EDL v2 pode declarar um bloco `<schema>`:
+
+```xml
+<edl version="2" namespace="core">
+  <schema>
+    <component name="health">
+      <field name="max" type="int" min="0" max="100" required="true" />
+      <field name="speed" type="float" min="0" unit="units/s" />
+    </component>
+  </schema>
+  <body>
+    <entity id="player"><component name="health" max="80" speed="4.5" /></entity>
+  </body>
+</edl>
+```
+
+- O `EdlLoader` usa `parse_edl`, então um `<schema>` inválido (tipo, `min`/`max`,
+  `required`, `default`) ou uma instância incompatível (tipo, faixa, campo
+  obrigatório ausente, campo desconhecido) falha no carregamento do asset com
+  `Diagnostic` e span.
+- O schema fica em `EdlAsset::document.schema` (`Option<SchemaCatalog>`).
+- `SchemaCatalog::from_edl` devolve o schema explícito quando existe; em EDL v1
+  sem `<schema>`, infere componentes/campos best-effort das instâncias.
+- v1 continua válido; `<schema>` exige `version="2"`.
+
+O adapter não aplica o schema automaticamente ao ECS, nem associa campos a
+componentes Bevy. O jogo decide como usar `SchemaCatalog` (validação adicional,
+tooling, geração de UI etc.).
+
+### Validar ESL contra o schema
+
+Os assets ESL não têm referência automática ao EDL. Depois que ambos estiverem
+`Ready`, o jogo pode validar as declarações:
+
+```rust
+use bevy::prelude::*;
+use entity_lang::{validate_esl_against, SchemaCatalog};
+use entity_lang_bevy::{EdlAsset, EslAsset};
+
+fn validate_theme(edl: Res<Assets<EdlAsset>>, esl: Res<Assets<EslAsset>>) {
+    let Some((_, edl)) = edl.iter().next() else {
+        return;
+    };
+    let Some((_, esl)) = esl.iter().next() else {
+        return;
+    };
+    let schema = SchemaCatalog::from_edl(&edl.document);
+    if let Err(error) = validate_esl_against(&esl.stylesheet, &schema) {
+        error!("ESL incompatível com o schema: {error}");
+    }
+}
+```
+
+A validação cobre propriedade existente, domínio (`stats` só numérico),
+unidade e faixa; modificadores `+`/`*` só valem em `stats`. A propriedade é
+resolvida pelo nome em todos os componentes, aceitando se ao menos um campo
+correspondente aceitar. Ela é opcional e independente do carregamento; erros de
+ESL estrutural continuam sendo rejeitados pelo `EslLoader`.
+
+Para autocomplete de schema na CLI:
+
+```bash
+cargo run -p entity-lang --bin entity-lang-complete -- \
+  assets/theme.esl <offset> --schema assets/core.edl
+```
+
 ## Runtime de comportamento (0.3)
 
 O adapter inclui o componente `BehaviorInstance` e o `BehaviorPlugin`. O jogo
@@ -275,6 +343,8 @@ de estado e efeitos no terminal.
 - Não traz sentidos prontos; o jogo implementa `BehaviorBridge`.
 - Não aplica ESL em componentes Bevy automaticamente.
 - Não converte EDL em entidades/spawns do mundo.
+- Não mapeia campos do `<schema>` para componentes ECS; o schema é validado no
+  carregamento e exposto em `EdlAsset::document.schema`.
 
 Essas decisões ficam para o jogo, que conhece seus componentes e sistemas. O adapter
 garante o carregamento e a validação dos arquivos.
