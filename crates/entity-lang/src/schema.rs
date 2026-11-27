@@ -25,6 +25,34 @@ pub enum FieldType {
     String,
 }
 
+impl FieldType {
+    /// Parses the canonical `type` attribute used by EDL `<field>` elements.
+    ///
+    /// Accepted names are `bool`, `int` (or `integer`), `float`, `color` and
+    /// `string`.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "bool" => Some(Self::Bool),
+            "int" | "integer" => Some(Self::Integer),
+            "float" => Some(Self::Float),
+            "color" => Some(Self::Color),
+            "string" => Some(Self::String),
+            _ => None,
+        }
+    }
+
+    /// Returns the canonical name used in EDL.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Bool => "bool",
+            Self::Integer => "int",
+            Self::Float => "float",
+            Self::Color => "color",
+            Self::String => "string",
+        }
+    }
+}
+
 /// Schema of one component field.
 ///
 /// Numeric bounds are stored as `f64`, so integers above 2^53 lose precision.
@@ -129,15 +157,20 @@ impl SchemaCatalog {
 
     /// Infers a catalog from the component instances of `document`.
     ///
-    /// Components and fields are collected in sorted order. A field is
-    /// `required` when every instance of its component provides it. Numeric
-    /// bounds come from the observed values. Mixed numeric fields become
-    /// [`FieldType::Float`]; any other type conflict falls back to
+    /// When the document declares an explicit `<schema>` block, that catalog is
+    /// returned unchanged. Otherwise, components and fields are collected in
+    /// sorted order. A field is `required` when every instance of its component
+    /// provides it. Numeric bounds come from the observed values. Mixed numeric
+    /// fields become [`FieldType::Float`]; any other type conflict falls back to
     /// [`FieldType::String`]. Defaults are never inferred.
     ///
     /// Bounds use `f64`, so integers above 2^53 lose precision; integers that
     /// do not fit `i64` are classified as [`FieldType::Float`].
     pub fn from_edl(document: &EdlDocument) -> Self {
+        if let Some(schema) = &document.schema {
+            return schema.clone();
+        }
+
         let mut instances: BTreeMap<String, usize> = BTreeMap::new();
         let mut fields: BTreeMap<String, BTreeMap<String, FieldStats>> = BTreeMap::new();
 

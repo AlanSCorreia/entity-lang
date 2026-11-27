@@ -81,8 +81,8 @@ fn version_header_defaults_and_is_validated() {
         parse_esl("@version 1;\n@domain stats;\nentity { health: 1; }\n").expect("ESL versionado");
     assert_eq!(versioned.version, entity_lang::SCHEMA_VERSION);
 
-    let error = parse_esl("@version 2;\n@domain stats;").expect_err("ESL v2 deve falhar");
-    assert!(error.message.contains("não suportada: 2"));
+    let error = parse_esl("@version 3;\n@domain stats;").expect_err("ESL v3 deve falhar");
+    assert!(error.message.contains("não suportada: 3"));
     assert!(error.message.contains("suportado:"));
     assert!(parse_esl("@domain stats;\n@version 1;").is_err());
     assert!(parse_esl("@version 1;\n@version 1;").is_err());

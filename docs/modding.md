@@ -40,11 +40,29 @@ um namespace único por mod para evitar colisões de IDs e símbolos.
 ```
 
 - `version` é obrigatório e deve estar na faixa suportada
-  (`SUPPORTED_SCHEMA_VERSIONS`).
+  (`SUPPORTED_SCHEMA_VERSIONS`, hoje `1..=2`).
 - O namespace qualifica IDs (`meumod:guard`).
 - `component` é livre: o host interpreta os atributos.
 - Entidades podem conter entidades filhas.
 - `require` declara dependências de namespace; a resolução é do host.
+
+Com `version="2"`, um bloco `<schema>` opcional declara tipos e limites:
+
+```xml
+<edl version="2" namespace="meumod">
+  <schema>
+    <component name="health">
+      <field name="max" type="int" min="0" max="100" required="true" />
+    </component>
+  </schema>
+  <body>
+    <entity id="guard"><component name="health" max="40" /></entity>
+  </body>
+</edl>
+```
+
+Tipos aceitos: `bool`, `int`/`integer`, `float`, `color` e `string`. O bloco
+`<schema>` só é válido em v2; arquivos v1 seguem funcionando.
 
 ## ESL
 
@@ -155,10 +173,12 @@ usa `BehaviorPlugin`, `BehaviorBridge`, `BehaviorEffectPlugin` e, opcionalmente,
 
 ## Compatibilidade
 
-- `SCHEMA_VERSION` atual é `1`.
-- EDL exige `<edl version="1">`; ESL/EBL aceitam ausência de cabeçalho como
-  versão 1.
-- Versões futuras são rejeitadas com `Diagnostic` e span.
+- `SCHEMA_VERSION` (default de arquivos sem cabeçalho) é `1`; a faixa aceita é
+  `1..=2`.
+- EDL exige cabeçalho; `<schema>` exige `version="2"`. ESL/EBL aceitam ausência
+  de cabeçalho como versão 1.
+- Versões fora de `SUPPORTED_SCHEMA_VERSIONS` são rejeitadas com `Diagnostic` e
+  span.
 - A política completa está em [`versioning.md`](versioning.md).
 - Fixtures canônicas e atualização de goldens estão em
   [`golden-tests.md`](golden-tests.md).

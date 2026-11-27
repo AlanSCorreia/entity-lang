@@ -21,9 +21,10 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 </edl>
 ```
 
-- A raiz é `<edl version="1" namespace="...">`.
+- A raiz é `<edl version="1" namespace="...">` (ou `version="2"` para usar
+  `<schema>`).
 - `version` é obrigatório e deve estar em `SUPPORTED_SCHEMA_VERSIONS`
-  (atualmente apenas `1`).
+  (`1..=2`). Arquivos v1 continuam válidos; sintaxe nova exige `version="2"`.
 - `namespace` qualifica IDs (`core:player`); quando omitido, usa `core`.
 - `header` é opcional; `meta` e `require` vivem nele.
 - `body` contém `entity`.
@@ -33,14 +34,47 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 - IDs normalizam `namespace::id` para `namespace:id`; IDs já qualificados são preservados.
 - IDs e componentes duplicados são erro.
 
+### Schema explícito (v2)
+
+```xml
+<edl version="2" namespace="core">
+  <schema>
+    <component name="health">
+      <field name="max" type="int" min="0" max="100" required="true" default="100" />
+      <field name="speed" type="float" min="0" />
+      <field name="alive" type="bool" />
+      <field name="tint" type="color" />
+      <field name="label" type="string" />
+    </component>
+  </schema>
+  <body>
+    <!-- entidades -->
+  </body>
+</edl>
+```
+
+- `<schema>` é opcional, no máximo um, e só é aceito com `version="2"`.
+- A ordem de `<schema>` entre os filhos da raiz é livre; o formatter não
+  reordena declarações.
+- `<component name="...">` declara um componente; nomes são únicos.
+- `<field>` exige `name` e `type`; nomes são únicos dentro do componente.
+- Tipos: `bool`, `int` (ou `integer`), `float`, `color` e `string`.
+- `min`/`max` só valem para `int`/`float`, com `min <= max`; em `int` os
+  limites devem ser inteiros.
+- `required="true|false"` (default `false`); `default` guarda o valor bruto.
+- Atributos desconhecidos em `<schema>`/`<component>`/`<field>` e tags fora do
+  formato são erro.
+- `EdlDocument.schema` expõe `Option<SchemaCatalog>`; quando presente,
+  `SchemaCatalog::from_edl` o devolve sem inferência.
+
 ### Schema em runtime
 
-`SchemaCatalog::from_edl` infere componentes e campos a partir das instâncias
-do documento: `FieldType` (`Bool`, `Integer`, `Float`, `Color`, `String`),
-`required` (campo presente em todas as instâncias), `min`/`max` observados para
-campos numéricos e conflitos resolvidos para `Float` (numéricos) ou `String`.
-Essa inferência é o fallback do EDL v1; o bloco `<schema>` do EDL v2 será a
-fonte autoritativa quando existir.
+`SchemaCatalog::from_edl` devolve o `<schema>` explícito quando existe. Sem ele,
+infere componentes e campos a partir das instâncias do EDL v1: `FieldType`
+(`Bool`, `Integer`, `Float`, `Color`, `String`), `required` (campo presente em
+todas as instâncias), `min`/`max` observados para campos numéricos e conflitos
+resolvidos para `Float` (numéricos) ou `String`. Essa inferência é o fallback do
+EDL v1.
 
 ## ESL — Entity Style Language
 

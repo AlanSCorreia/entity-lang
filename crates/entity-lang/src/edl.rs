@@ -19,6 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::Diagnostic;
+use crate::schema::{ComponentSchema, FieldSchema, FieldType, SchemaCatalog};
 use crate::span::{SourceMap, Span};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,13 +47,15 @@ pub struct EdlEntity {
     pub span: Span,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EdlDocument {
     pub version: u32,
     pub namespace: String,
     pub meta: Vec<EdlMeta>,
     pub requires: Vec<String>,
     pub entities: Vec<EdlEntity>,
+    /// Explicit component schema from the optional `<schema>` block (EDL v2).
+    pub schema: Option<SchemaCatalog>,
 }
 
 impl EdlDocument {
@@ -402,9 +405,27 @@ fn parse_document(source: &str) -> Result<EdlDocument, Diagnostic> {
     let mut entities = Vec::new();
     let mut seen = BTreeSet::new();
     let mut has_body = false;
+    let mut has_schema = false;
+    let mut schema = None;
 
     for child in &root.children {
         match child.tag.as_str() {
+            "schema" => {
+                if has_schema {
+                    return Err(Diagnostic::validation(child.span, "<schema> repetido"));
+                }
+                if version < crate::version::EDL_SCHEMA_BLOCK_VERSION {
+                    return Err(Diagnostic::syntax(
+                        child.span,
+                        format!(
+                            "<schema> exige version=\"{}\" em <edl>",
+                            crate::version::EDL_SCHEMA_BLOCK_VERSION
+                        ),
+                    ));
+                }
+                has_schema = true;
+                schema = Some(parse_schema(child)?);
+            }
             "header" => {
                 for item in &child.children {
                     match item.tag.as_str() {
@@ -472,7 +493,155 @@ fn parse_document(source: &str) -> Result<EdlDocument, Diagnostic> {
         meta,
         requires,
         entities,
+        schema,
     })
+}
+
+/// Parses the optional EDL v2 `<schema>` block.
+fn parse_schema(node: &Node) -> Result<SchemaCatalog, Diagnostic> {
+    reject_unknown_attributes(node, &[], "schema")?;
+    let mut catalog = SchemaCatalog::new();
+    for component_node in &node.children {
+        if component_node.tag != "component" {
+            return Err(Diagnostic::syntax(
+                component_node.span,
+                format!("tag <{}> não permitida em <schema>", component_node.tag),
+            ));
+        }
+        reject_unknown_attributes(component_node, &["name"], "component")?;
+        let name = component_node
+            .attributes
+            .get("name")
+            .filter(|name| !name.is_empty())
+            .ok_or_else(|| Diagnostic::syntax(component_node.span, "<component> sem name"))?;
+        let mut component = ComponentSchema::new(name.clone());
+        for field_node in &component_node.children {
+            if field_node.tag != "field" {
+                return Err(Diagnostic::syntax(
+                    field_node.span,
+                    format!("tag <{}> não permitida em <component>", field_node.tag),
+                ));
+            }
+            let field = parse_schema_field(field_node)?;
+            let field_name = field.name.clone();
+            if component.insert_field(field).is_some() {
+                return Err(Diagnostic::validation(
+                    field_node.span,
+                    format!("campo duplicado: {field_name}"),
+                ));
+            }
+        }
+        if catalog.insert_component(component).is_some() {
+            return Err(Diagnostic::validation(
+                component_node.span,
+                format!("componente duplicado: {name}"),
+            ));
+        }
+    }
+    Ok(catalog)
+}
+
+const SCHEMA_FIELD_ATTRIBUTES: &[&str] = &["name", "type", "min", "max", "required", "default"];
+
+fn parse_schema_field(node: &Node) -> Result<FieldSchema, Diagnostic> {
+    reject_unknown_attributes(node, SCHEMA_FIELD_ATTRIBUTES, "field")?;
+    let name = node
+        .attributes
+        .get("name")
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| Diagnostic::syntax(node.span, "<field> sem name"))?;
+    let type_name = node
+        .attributes
+        .get("type")
+        .filter(|name| !name.is_empty())
+        .ok_or_else(|| Diagnostic::syntax(node.span, "<field> sem type"))?;
+    let ty = FieldType::from_name(type_name).ok_or_else(|| {
+        Diagnostic::syntax(
+            node.span,
+            format!("tipo de campo desconhecido: '{type_name}'"),
+        )
+    })?;
+    let numeric = matches!(ty, FieldType::Integer | FieldType::Float);
+    let mut field = FieldSchema::new(name.clone(), ty);
+
+    if let Some(value) = node.attributes.get("min") {
+        if !numeric {
+            return Err(non_numeric_bound(node, name, "min"));
+        }
+        field.min = Some(parse_bound(node, "min", value, ty)?);
+    }
+    if let Some(value) = node.attributes.get("max") {
+        if !numeric {
+            return Err(non_numeric_bound(node, name, "max"));
+        }
+        field.max = Some(parse_bound(node, "max", value, ty)?);
+    }
+    if let (Some(min), Some(max)) = (field.min, field.max) {
+        if min > max {
+            return Err(Diagnostic::validation(
+                node.span,
+                format!("min maior que max no campo '{name}'"),
+            ));
+        }
+    }
+    if let Some(value) = node.attributes.get("required") {
+        field.required = match value.as_str() {
+            "true" => true,
+            "false" => false,
+            _ => {
+                return Err(Diagnostic::syntax(
+                    node.span,
+                    format!("required deve ser true ou false, encontrado '{value}'"),
+                ));
+            }
+        };
+    }
+    field.default = node.attributes.get("default").cloned();
+    Ok(field)
+}
+
+fn parse_bound(
+    node: &Node,
+    attribute: &str,
+    value: &str,
+    ty: FieldType,
+) -> Result<f64, Diagnostic> {
+    let bound = value
+        .parse::<f64>()
+        .ok()
+        .filter(|bound| bound.is_finite())
+        .ok_or_else(|| {
+            Diagnostic::syntax(
+                node.span,
+                format!("valor inválido para {attribute}: '{value}'"),
+            )
+        })?;
+    if ty == FieldType::Integer && bound.fract() != 0.0 {
+        return Err(Diagnostic::syntax(
+            node.span,
+            format!("{attribute} de campo inteiro deve ser inteiro: '{value}'"),
+        ));
+    }
+    Ok(bound)
+}
+
+fn non_numeric_bound(node: &Node, field: &str, attribute: &str) -> Diagnostic {
+    Diagnostic::syntax(
+        node.span,
+        format!("campo '{field}' não aceita {attribute} fora de tipo numérico"),
+    )
+}
+
+fn reject_unknown_attributes(node: &Node, allowed: &[&str], tag: &str) -> Result<(), Diagnostic> {
+    for name in node.attributes.keys() {
+        if !allowed.contains(&name.as_str()) {
+            return Err(Diagnostic::syntax(
+                node.span,
+                format!("atributo desconhecido em <{tag}>: {name}"),
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Parses and validates an EDL document.

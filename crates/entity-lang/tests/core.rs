@@ -46,8 +46,8 @@ fn schema_version_is_exposed() {
 
 #[test]
 fn schema_version_range_is_consistent() {
-    assert_eq!(SCHEMA_VERSION, MAX_SCHEMA_VERSION);
     assert!(SUPPORTED_SCHEMA_VERSIONS.contains(&SCHEMA_VERSION));
+    assert!(SUPPORTED_SCHEMA_VERSIONS.contains(&MAX_SCHEMA_VERSION));
     assert!(is_supported_schema_version(SCHEMA_VERSION));
     assert!(!is_supported_schema_version(MIN_SCHEMA_VERSION - 1));
     assert!(!is_supported_schema_version(MAX_SCHEMA_VERSION + 1));

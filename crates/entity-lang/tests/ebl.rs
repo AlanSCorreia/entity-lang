@@ -97,8 +97,8 @@ fn version_header_defaults_and_is_validated() {
     let versioned = parse_ebl("module m { version 1; }").expect("EBL versionado");
     assert_eq!(versioned.version, entity_lang::SCHEMA_VERSION);
 
-    let error = parse_ebl("module m { version 2; }").expect_err("EBL v2 deve falhar");
-    assert!(error.message.contains("não suportada: 2"));
+    let error = parse_ebl("module m { version 3; }").expect_err("EBL v3 deve falhar");
+    assert!(error.message.contains("não suportada: 3"));
     assert!(error.message.contains("suportado:"));
     assert!(parse_ebl("module m { version 1.5; }").is_err());
     assert!(parse_ebl("module m { on x() {} version 1; }").is_err());

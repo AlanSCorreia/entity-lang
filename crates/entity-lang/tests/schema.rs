@@ -165,6 +165,49 @@ fn from_edl_merges_numeric_types_and_falls_back_to_string_on_conflict() {
 }
 
 #[test]
+fn field_type_names_roundtrip() {
+    for ty in [
+        FieldType::Bool,
+        FieldType::Integer,
+        FieldType::Float,
+        FieldType::Color,
+        FieldType::String,
+    ] {
+        assert_eq!(FieldType::from_name(ty.name()), Some(ty));
+    }
+    assert_eq!(FieldType::from_name("integer"), Some(FieldType::Integer));
+    assert_eq!(FieldType::from_name("u8"), None);
+}
+
+#[test]
+fn from_edl_uses_explicit_schema_over_inference() {
+    let document = parse(
+        r#"<edl version="2"><schema>
+<component name="health"><field name="max" type="string" required="true" /></component>
+</schema><body>
+<entity id="a"><component name="health" max="10" extra="inferido" /></entity>
+</body></edl>"#,
+    );
+    let catalog = SchemaCatalog::from_edl(&document);
+    let health = catalog.component("health").expect("health explícito");
+    assert_eq!(health.fields.len(), 1);
+    assert!(health.field("extra").is_none());
+    let max = health.field("max").expect("campo max");
+    assert_eq!(max.ty, FieldType::String);
+    assert!(max.required);
+
+    let empty = parse(
+        r#"<edl version="2"><schema /><body>
+<entity id="a"><component name="health" max="10" /></entity>
+</body></edl>"#,
+    );
+    assert!(
+        SchemaCatalog::from_edl(&empty).is_empty(),
+        "schema explícito vazio não deve cair na inferência"
+    );
+}
+
+#[test]
 fn from_edl_walks_nested_entities_and_empty_documents() {
     let nested = parse(
         r#"<edl version="1" namespace="core"><body>

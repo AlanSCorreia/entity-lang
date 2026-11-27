@@ -7,18 +7,20 @@ use std::ops::RangeInclusive;
 pub const MIN_SCHEMA_VERSION: u32 = 1;
 
 /// Highest schema version accepted by this build.
-pub const MAX_SCHEMA_VERSION: u32 = 1;
+pub const MAX_SCHEMA_VERSION: u32 = 2;
 
-/// Current schema version shared by EDL, ESL and EBL.
+/// Default schema version assumed when a document omits its header.
 ///
-/// Version `1` is the first stable contract. EDL requires an explicit
-/// `<edl version="1">` header; ESL and EBL accept files without a header as
-/// version `SCHEMA_VERSION` for backward compatibility. Documents outside
-/// [`SUPPORTED_SCHEMA_VERSIONS`] are rejected with a diagnostic.
-pub const SCHEMA_VERSION: u32 = MAX_SCHEMA_VERSION;
+/// Version `1` remains the default contract so headerless ESL/EBL files keep
+/// their previous meaning. Version `2` is opt-in through an explicit header and
+/// currently enables the EDL `<schema>` block.
+pub const SCHEMA_VERSION: u32 = 1;
 
 /// Inclusive range of schema versions accepted by this build.
 pub const SUPPORTED_SCHEMA_VERSIONS: RangeInclusive<u32> = MIN_SCHEMA_VERSION..=MAX_SCHEMA_VERSION;
+
+/// Schema version that introduced the EDL `<schema>` block.
+pub const EDL_SCHEMA_BLOCK_VERSION: u32 = 2;
 
 /// Returns `true` when `version` is accepted by this build.
 pub const fn is_supported_schema_version(version: u32) -> bool {

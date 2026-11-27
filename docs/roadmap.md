@@ -52,7 +52,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 
 - [x] `Diagnostics` agregado em `error.rs` e faixa de versões suportadas em `version.rs`.
 - [x] Módulo `schema` com `FieldType`, `FieldSchema`, `ComponentSchema` e `SchemaCatalog::from_edl`.
-- [ ] EDL v2: bloco `<schema>` com `<component>`/`<field>` e `EdlDocument.schema`.
+- [x] EDL v2: bloco `<schema>` com `<component>`/`<field>` e `EdlDocument.schema`.
 - [ ] Validação tipada do EDL (tipo, `min`/`max`, `required`, `default`, campo desconhecido).
 - [ ] `validate_esl_against`: propriedade, domínio, unidade e faixa contra o schema.
 - [ ] Formatter e autocomplete cientes do schema; golden files v2.
