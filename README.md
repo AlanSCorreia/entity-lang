@@ -1,5 +1,10 @@
 # entity-lang
 
+> **Status: congelado em 2026-11-27.** Experimento pessoal encerrado; não há
+> suporte, desenvolvimento nem publicação de novas versões. O código fica como
+> referência de estudo. As versões `0.1.0` publicadas no crates.io devem ser
+> *yanked* (veja o comando em [`docs/status.md`](docs/status.md)).
+
 Linguagens de conteúdo declarativas para jogos com ECS, independentes de engine.
 
 O projeto nasceu do que já funcionava no **voxel-craft** (parser VML, cascata VSS e o

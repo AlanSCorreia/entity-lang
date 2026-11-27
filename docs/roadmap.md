@@ -82,8 +82,32 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 - [x] Trait `ComponentBinding` no registry para mapear campos EDL → componentes ECS.
 - [x] `strict` como padrão, guia de migração e schema v2 estável.
 
+## 2.1 — Generalização ECS (planejada)
+
+Quebra de API planejada: domínios e instância mudam de forma. Arquivos v1/v2
+continuam válidos; a quebra é de API Rust e de configuração do host.
+
+- [ ] ESL: `EslDomain` arbitrário (string/newtype) validado contra o schema, com `resolve(domain, property, ctx)` única guiada por `FieldType`.
+- [ ] Migrar `stats`/`visual` para domínios declarados no schema, mantendo aliases de compatibilidade.
+- [ ] EDL: componente tipado de verdade (campos com tipo) e acesso `health.max` sem conversão string no host.
+- [ ] Prefabs parametrizados: spawn com overrides por instância, além do `extends` estático.
+- [ ] Múltiplos módulos por entidade (`BehaviorSet`) com ordem/prioridade explícita.
+- [ ] Seletores ECS: presença de componente (`:has(...)`) e seleção por tipo, não só classe/atributo.
+- [ ] Queries: `QueryRequest` tipado no host (`with`/`without`/filtro/limite), exposto ao EBL como funções; sem SQL nem DSL separada.
+- [ ] Protótipo de `QueryRequest` no adapter Bevy com ordem determinística.
+- [ ] Se a sintaxe se repetir, reutilizar a gramática de seletores ESL (`entities(entity.enemy[health > 0])`), não criar linguagem nova.
+- [ ] Documentar o contrato de query no host em `docs/runtime.md`.
+- [ ] Generalizar `sense` para providers/queries nomeados, ou mover para feature opcional.
+- [ ] Eventos e comandos tipados/handles, sem depender de strings para componentes.
+- [ ] Tirar `Color` do core (schema/ESL) para um tipo/extensão de domínio.
+- [ ] Revisar `TickConfig`: integração por frame e por tick fixo sem assumir segundos.
+- [ ] Avaliar paralelização por instância (runtime sem estado global) e custo/benefício.
+- [ ] Documentar EDL como catálogo de prefabs (não ECS vivo) e o contrato de mapeamento para ECS.
+- [ ] Guia de migração 2.0 → 2.1 e golden files.
+
 ## Fora de escopo
 
 - Compatibilidade com VML/VSS/VAI/VSL antigos.
 - Semântica específica de voxel, renderer ou física.
 - Um `GameRoot` onisciente no core.
+- Linguagem de query SQL-like ou DSL separada para o EBL.
