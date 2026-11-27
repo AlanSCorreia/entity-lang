@@ -32,8 +32,8 @@ pub use edl::{
 };
 pub use error::{Diagnostic, Diagnostics, ErrorKind};
 pub use esl::{
-    parse_esl, validate_esl, validate_esl_against, EslBinaryOp, EslContext, EslDomain,
-    EslExpression, EslStylesheet, EslUnaryOp, EslValue,
+    parse_esl, validate_esl, validate_esl_against, EslBinaryOp, EslCascadePolicy, EslContext,
+    EslDomain, EslExpression, EslStylesheet, EslUnaryOp, EslValue,
 };
 pub use esl_eval::{EslEvalError, EslEvaluator, EslOperation, ESL_DEFAULT_MAX_DEPTH};
 pub use format::{format_ebl, format_edl, format_esl, format_source, Language};

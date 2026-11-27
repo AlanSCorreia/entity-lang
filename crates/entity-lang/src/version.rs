@@ -25,6 +25,9 @@ pub const EDL_SCHEMA_BLOCK_VERSION: u32 = 2;
 /// ESL version that introduced `calc()`, `clamp()` and `var(--x)` expressions.
 pub const ESL_EXPRESSION_VERSION: u32 = 2;
 
+/// ESL version that introduced `@layer` and `@cascade strict`.
+pub const ESL_LAYER_VERSION: u32 = 2;
+
 /// Returns `true` when `version` is accepted by this build.
 pub const fn is_supported_schema_version(version: u32) -> bool {
     version >= MIN_SCHEMA_VERSION && version <= MAX_SCHEMA_VERSION

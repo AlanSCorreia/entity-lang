@@ -14,6 +14,12 @@
 - Cascata de custom properties (`--nome`) por especificidade/ordem, integrada a
   `resolve_number`/`resolve_visual` (e variantes `try_*`) e `resolve_symbol`.
   `validate_esl_against` ignora declarações de custom property.
+- ESL v2 ganha `@layer nome;` (ordem declarada, layers posteriores acima das
+  anteriores, regras sem layer no topo) e `@cascade strict;` opt-in, que reporta
+  empates de layer/especificidade como `AmbiguousCascade` nas APIs `try_*`.
+- AST: `EslRule` ganha `layer` e `EslStylesheet` ganha `layers`/`cascade`;
+  `EslCascadePolicy` é exportado. Consumidores que constroem essas structs por
+  literal precisam preencher os novos campos.
 
 ## 0.1.0 — 2026-11-26
 

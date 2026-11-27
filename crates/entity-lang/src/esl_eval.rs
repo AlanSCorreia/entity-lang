@@ -77,6 +77,12 @@ pub enum EslEvalError {
         value: String,
         max: String,
     },
+    /// `@cascade strict` found two matching declarations at the same priority.
+    AmbiguousCascade {
+        property: String,
+        layer: Option<String>,
+        specificity: u32,
+    },
 }
 
 impl fmt::Display for EslEvalError {
@@ -122,6 +128,17 @@ impl fmt::Display for EslEvalError {
                 formatter,
                 "argumentos incompatíveis em clamp: {min}, {value} e {max}"
             ),
+            Self::AmbiguousCascade {
+                property,
+                layer,
+                specificity,
+            } => {
+                let layer = layer.as_deref().unwrap_or("<sem layer>");
+                write!(
+                    formatter,
+                    "cascata ambígua em modo strict para '{property}' (layer {layer}, especificidade {specificity})"
+                )
+            }
         }
     }
 }

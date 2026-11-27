@@ -185,6 +185,43 @@ entity.actor { tint: "#ffcc00"; }
 - IDs qualificados usam `#namespace::id` no seletor.
 - Valores: número, número com unidade (`4.5 units/s`), porcentagem, booleano, string e símbolo.
 
+### Layers e cascata strict (ESL v2)
+
+`@version 2;` também habilita layers e a política estrita de cascata:
+
+```css
+@version 2;
+@cascade strict;
+
+@layer base;
+@domain stats;
+entity { health: 100; }
+#core::player { health: 120; }
+
+@layer theme;
+entity.actor { health: 140; }
+```
+
+- `@layer nome;` declara/ativa uma layer para as regras seguintes. A layer ativa
+  persiste entre `@domain` até outro `@layer`.
+- A ordem das layers é a ordem de primeira declaração. Layers posteriores têm
+  prioridade maior; regras sem layer têm prioridade máxima (como em CSS).
+- A prioridade efetiva é `(layer, especificidade)`. Em empate, a política
+  default usa a última declaração; `@cascade strict;` transforma o empate em
+  `EslEvalError::AmbiguousCascade` nas APIs `try_*`. Duplicatas idênticas também
+  contam como ambiguidade; só modificadores `+`/`*` ficam fora da contagem.
+- Modificadores `+`/`*` de `stats` continuam acumulando entre regras
+  correspondentes, independentemente da layer.
+- `@layer` e `@cascade` exigem `@version 2`. `@cascade` deve vir antes da
+  primeira regra (pode aparecer depois de `@domain` sem regras). Nomes de layer
+  usam letras, dígitos, `_` e `-` (sem começar com dígito) e uma diretiva declara
+  uma layer por vez.
+- `custom_properties` é a visão infalível e ignora ambiguidades strict; use
+  `try_custom_properties` para observá-las. `try_resolve_number`/
+  `try_resolve_visual` também falham em strict quando qualquer custom property
+  correspondente é ambígua, mesmo que a propriedade pedida não a referencie.
+  `resolve_number`/`resolve_visual` caem no fallback documentado.
+
 ### Expressões (ESL v2)
 
 `@version 2;` habilita expressões opt-in. Em v1 (e sem cabeçalho), o mesmo

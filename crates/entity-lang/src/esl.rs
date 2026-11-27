@@ -18,6 +18,15 @@ use crate::esl_eval::{EslEvalError, EslEvaluator};
 use crate::schema::{FieldSchema, FieldType, SchemaCatalog};
 use crate::span::{SourceMap, Span};
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum EslCascadePolicy {
+    /// Last declaration wins on equal layer/specificity priority.
+    #[default]
+    Default,
+    /// Equal-priority declarations for the same property are ambiguous.
+    Strict,
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum EslDomain {
     Stats,
@@ -236,6 +245,8 @@ pub struct EslDeclaration {
 pub struct EslRule {
     pub selector: EslSelector,
     pub declarations: Vec<EslDeclaration>,
+    /// Layer active when the rule was declared, if any.
+    pub layer: Option<String>,
     pub span: Span,
 }
 
@@ -259,6 +270,10 @@ pub struct EslContext<'a> {
 pub struct EslStylesheet {
     pub version: u32,
     pub blocks: Vec<EslDomainBlock>,
+    /// Declared layers in declaration order (earlier layers have lower
+    /// priority). Unlayered rules have the highest priority.
+    pub layers: Vec<String>,
+    pub cascade: EslCascadePolicy,
 }
 
 impl Default for EslStylesheet {
@@ -266,6 +281,8 @@ impl Default for EslStylesheet {
         Self {
             version: crate::version::SCHEMA_VERSION,
             blocks: Vec::new(),
+            layers: Vec::new(),
+            cascade: EslCascadePolicy::Default,
         }
     }
 }
@@ -281,34 +298,115 @@ impl EslStylesheet {
     /// Returns the cascaded custom properties matching `context`.
     ///
     /// Custom properties are not domain-scoped: declarations from every block
-    /// participate. The highest selector specificity wins; ties use document
-    /// order (the last matching declaration). Values keep their raw form,
-    /// including expressions, so `var()` chains are resolved lazily by
+    /// participate. Rules are ordered by layer priority (unlayered highest,
+    /// later layers above earlier ones), then selector specificity; ties use
+    /// document order (the last matching declaration). Values keep their raw
+    /// form, including expressions, so `var()` chains are resolved lazily by
     /// [`EslEvaluator`].
+    ///
+    /// This infallible view ignores [`EslCascadePolicy::Strict`] ambiguities;
+    /// use [`Self::try_custom_properties`] to observe them.
     pub fn custom_properties(&self, context: &EslContext<'_>) -> BTreeMap<String, EslValue> {
-        let mut best: BTreeMap<String, (u32, EslValue)> = BTreeMap::new();
+        self.collect_custom_properties(context).0
+    }
+
+    /// Fallible variant of [`Self::custom_properties`].
+    ///
+    /// # Errors
+    ///
+    /// In [`EslCascadePolicy::Strict`], returns
+    /// [`EslEvalError::AmbiguousCascade`] when two declarations for the same
+    /// custom property share the winning layer/specificity priority.
+    pub fn try_custom_properties(
+        &self,
+        context: &EslContext<'_>,
+    ) -> Result<BTreeMap<String, EslValue>, EslEvalError> {
+        let (properties, ambiguities) = self.collect_custom_properties(context);
+        if self.cascade == EslCascadePolicy::Strict {
+            if let Some(error) = ambiguities.into_iter().next() {
+                return Err(error);
+            }
+        }
+        Ok(properties)
+    }
+
+    fn collect_custom_properties(
+        &self,
+        context: &EslContext<'_>,
+    ) -> (BTreeMap<String, EslValue>, Vec<EslEvalError>) {
+        // name -> (layer rank, specificity, occurrences, layer, value)
+        let mut best: BTreeMap<String, (usize, u32, usize, Option<String>, EslValue)> =
+            BTreeMap::new();
         for rule in self.blocks.iter().flat_map(|block| block.rules.iter()) {
             if !selector_matches(&rule.selector, context) {
                 continue;
             }
+            let rank = self.layer_rank(rule.layer.as_deref());
             for declaration in &rule.declarations {
                 if !declaration.property.starts_with("--") {
                     continue;
                 }
-                let replace = best
-                    .get(&declaration.property)
-                    .is_none_or(|(specificity, _)| rule.selector.specificity >= *specificity);
-                if replace {
-                    best.insert(
-                        declaration.property.clone(),
-                        (rule.selector.specificity, declaration.value.clone()),
-                    );
+                match best.get_mut(&declaration.property) {
+                    None => {
+                        best.insert(
+                            declaration.property.clone(),
+                            (
+                                rank,
+                                rule.selector.specificity,
+                                1,
+                                rule.layer.clone(),
+                                declaration.value.clone(),
+                            ),
+                        );
+                    }
+                    Some((best_rank, best_specificity, count, layer, value)) => {
+                        let priority = (rank, rule.selector.specificity);
+                        let best_priority = (*best_rank, *best_specificity);
+                        if priority > best_priority {
+                            *best_rank = rank;
+                            *best_specificity = rule.selector.specificity;
+                            *count = 1;
+                            *layer = rule.layer.clone();
+                            *value = declaration.value.clone();
+                        } else if priority == best_priority {
+                            *count += 1;
+                            *value = declaration.value.clone();
+                        }
+                    }
                 }
             }
         }
-        best.into_iter()
-            .map(|(name, (_, value))| (name, value))
-            .collect()
+
+        let ambiguities = best
+            .iter()
+            .filter(|(_, (_, _, count, _, _))| *count > 1)
+            .map(
+                |(property, (_, specificity, _, layer, _))| EslEvalError::AmbiguousCascade {
+                    property: property.clone(),
+                    layer: layer.clone(),
+                    specificity: *specificity,
+                },
+            )
+            .collect();
+        let properties = best
+            .into_iter()
+            .map(|(name, (_, _, _, _, value))| (name, value))
+            .collect();
+        (properties, ambiguities)
+    }
+
+    fn layer_rank(&self, layer: Option<&str>) -> usize {
+        match layer {
+            // Unlayered rules sit above every declared layer.
+            None => self.layers.len() + 1,
+            // Unknown layers (only reachable through hand-built ASTs) rank
+            // below declared layers instead of tying with unlayered rules.
+            Some(name) => self
+                .layers
+                .iter()
+                .position(|declared| declared == name)
+                .map_or(0, |index| index + 1),
+        }
     }
 
     /// Resolves a numeric stat using `(base + sum(adds)) * product(multiplies)`.
@@ -331,16 +429,19 @@ impl EslStylesheet {
     /// # Errors
     ///
     /// Returns [`EslEvalError`] when a matching expression cannot be evaluated
-    /// (missing or cyclic custom property, depth limit, invalid arithmetic).
+    /// (missing or cyclic custom property, depth limit, invalid arithmetic) or
+    /// when [`EslCascadePolicy::Strict`] finds two declarations at the same
+    /// `(layer, specificity)` priority. Ambiguous custom properties fail even if
+    /// the requested property does not reference them.
     pub fn try_resolve_number(
         &self,
         context: &EslContext<'_>,
         property: &str,
         default_base: f32,
     ) -> Result<f32, EslEvalError> {
-        let variables = self.custom_properties(context);
+        let variables = self.try_custom_properties(context)?;
         let evaluator = EslEvaluator::new(&variables);
-        let mut candidates: Vec<(u32, usize, &EslValue)> = Vec::new();
+        let mut candidates: Vec<(usize, u32, usize, Option<String>, &EslValue)> = Vec::new();
         let mut additive_sum = 0.0f32;
         let mut multiplier = 1.0f32;
         let mut order = 0usize;
@@ -349,6 +450,7 @@ impl EslStylesheet {
             if !selector_matches(&rule.selector, context) {
                 continue;
             }
+            let rank = self.layer_rank(rule.layer.as_deref());
             for declaration in &rule.declarations {
                 if declaration.property != property {
                     continue;
@@ -359,40 +461,83 @@ impl EslStylesheet {
                     EslValue::Number(_)
                     | EslValue::Percentage(_)
                     | EslValue::Unit { .. }
-                    | EslValue::Expression(_) => {
-                        candidates.push((rule.selector.specificity, order, &declaration.value))
-                    }
-                    EslValue::Bool(_) | EslValue::String(_) | EslValue::Symbol(_) => {}
+                    | EslValue::Expression(_)
+                    | EslValue::Bool(_)
+                    | EslValue::String(_)
+                    | EslValue::Symbol(_) => candidates.push((
+                        rank,
+                        rule.selector.specificity,
+                        order,
+                        rule.layer.clone(),
+                        &declaration.value,
+                    )),
                 }
                 order += 1;
             }
         }
 
-        // Highest specificity first; ties use the last declaration. Evaluate in
-        // that order and stop at the first numeric candidate, so a broken
-        // low-priority expression cannot poison the winning base.
-        candidates.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+        // Layer priority first, then specificity; ties use the last declaration.
+        // Non-strict stops at the first numeric candidate. Strict treats any two
+        // declarations at the winning priority as ambiguous, including values
+        // that would be ignored by the numeric cascade.
+        candidates.sort_by(|left, right| {
+            right
+                .0
+                .cmp(&left.0)
+                .then_with(|| right.1.cmp(&left.1))
+                .then_with(|| right.2.cmp(&left.2))
+        });
 
+        let strict = self.cascade == EslCascadePolicy::Strict;
         let mut base = default_base;
-        for (_, _, value) in candidates {
-            let evaluated = evaluated_value(&evaluator, value)?;
-            match evaluated {
-                EslValue::Number(value) | EslValue::Unit { value, .. } => {
-                    base = value;
-                    break;
-                }
-                EslValue::Percentage(value) => {
-                    base = value / 100.0;
-                    break;
-                }
-                // Non-numeric stats values do not replace the base.
-                EslValue::Add(_)
-                | EslValue::Multiply(_)
-                | EslValue::Bool(_)
-                | EslValue::String(_)
-                | EslValue::Symbol(_)
-                | EslValue::Expression(_) => {}
+        let mut index = 0usize;
+        while index < candidates.len() {
+            let group_rank = candidates[index].0;
+            let group_specificity = candidates[index].1;
+            let mut group_end = index;
+            while group_end < candidates.len()
+                && candidates[group_end].0 == group_rank
+                && candidates[group_end].1 == group_specificity
+            {
+                group_end += 1;
             }
+
+            if strict && group_end - index > 1 {
+                let layer = candidates[index].3.clone();
+                return Err(EslEvalError::AmbiguousCascade {
+                    property: property.to_string(),
+                    layer,
+                    specificity: group_specificity,
+                });
+            }
+
+            let mut found = None;
+            for candidate in &candidates[index..group_end] {
+                if found.is_some() {
+                    break;
+                }
+                let evaluated = evaluated_value(&evaluator, candidate.4)?;
+                let numeric = match evaluated {
+                    EslValue::Number(value) | EslValue::Unit { value, .. } => Some(value),
+                    EslValue::Percentage(value) => Some(value / 100.0),
+                    // Non-numeric stats values do not replace the base.
+                    EslValue::Add(_)
+                    | EslValue::Multiply(_)
+                    | EslValue::Bool(_)
+                    | EslValue::String(_)
+                    | EslValue::Symbol(_)
+                    | EslValue::Expression(_) => None,
+                };
+                if numeric.is_some() {
+                    found = numeric;
+                }
+            }
+
+            if let Some(value) = found {
+                base = value;
+                break;
+            }
+            index = group_end;
         }
 
         Ok((base + additive_sum) * multiplier)
@@ -411,31 +556,75 @@ impl EslStylesheet {
     ///
     /// # Errors
     ///
-    /// Returns [`EslEvalError`] when the winning expression cannot be evaluated.
+    /// Returns [`EslEvalError`] when the winning expression cannot be evaluated
+    /// or when [`EslCascadePolicy::Strict`] finds two declarations at the same
+    /// `(layer, specificity)` priority. Ambiguous custom properties fail even if
+    /// the requested property does not reference them.
     pub fn try_resolve_visual(
         &self,
         context: &EslContext<'_>,
         property: &str,
     ) -> Result<Option<EslValue>, EslEvalError> {
-        let variables = self.custom_properties(context);
+        let variables = self.try_custom_properties(context)?;
         let evaluator = EslEvaluator::new(&variables);
-        let mut best: Option<(u32, &EslValue)> = None;
+        let mut best: Option<(usize, u32, Option<String>, &EslValue)> = None;
+        let mut best_count = 0usize;
         for rule in self.rules(EslDomain::Visual) {
             if !selector_matches(&rule.selector, context) {
                 continue;
             }
+            let rank = self.layer_rank(rule.layer.as_deref());
             for declaration in &rule.declarations {
                 if declaration.property != property {
                     continue;
                 }
-                if best.is_none_or(|(specificity, _)| rule.selector.specificity >= specificity) {
-                    best = Some((rule.selector.specificity, &declaration.value));
+                let priority = (rank, rule.selector.specificity);
+                match &best {
+                    None => {
+                        best = Some((
+                            rank,
+                            rule.selector.specificity,
+                            rule.layer.clone(),
+                            &declaration.value,
+                        ));
+                        best_count = 1;
+                    }
+                    Some((best_rank, best_specificity, layer, _value)) => {
+                        let best_priority = (*best_rank, *best_specificity);
+                        if priority > best_priority {
+                            best = Some((
+                                rank,
+                                rule.selector.specificity,
+                                rule.layer.clone(),
+                                &declaration.value,
+                            ));
+                            best_count = 1;
+                        } else if priority == best_priority {
+                            best = Some((
+                                *best_rank,
+                                *best_specificity,
+                                layer.clone(),
+                                &declaration.value,
+                            ));
+                            best_count += 1;
+                        }
+                    }
                 }
             }
         }
 
+        if self.cascade == EslCascadePolicy::Strict && best_count > 1 {
+            if let Some((_, specificity, layer, _)) = best {
+                return Err(EslEvalError::AmbiguousCascade {
+                    property: property.to_string(),
+                    layer,
+                    specificity,
+                });
+            }
+        }
+
         match best {
-            Some((_, value)) => evaluated_value(&evaluator, value).map(Some),
+            Some((_, _, _, value)) => evaluated_value(&evaluator, value).map(Some),
             None => Ok(None),
         }
     }
@@ -1076,7 +1265,11 @@ impl<'a> Parser<'a> {
 
     fn parse(mut self) -> Result<EslStylesheet, Diagnostic> {
         let mut version = None;
-        let mut blocks = Vec::new();
+        let mut blocks: Vec<EslDomainBlock> = Vec::new();
+        let mut layers: Vec<String> = Vec::new();
+        let mut current_layer: Option<String> = None;
+        let mut cascade = EslCascadePolicy::Default;
+        let mut cascade_seen = false;
         loop {
             self.skip_whitespace();
             if self.position >= self.source.len() {
@@ -1091,11 +1284,11 @@ impl<'a> Parser<'a> {
                     if version.is_some() {
                         return Err(self.error(start, word_end, "version duplicada"));
                     }
-                    if !blocks.is_empty() {
+                    if !blocks.is_empty() || !layers.is_empty() || cascade_seen {
                         return Err(self.error(
                             start,
                             word_end,
-                            "version deve vir antes das regras",
+                            "version deve vir antes das regras e diretivas",
                         ));
                     }
                     self.skip_whitespace();
@@ -1114,6 +1307,75 @@ impl<'a> Parser<'a> {
                         ));
                     }
                     version = Some(value);
+                    continue;
+                }
+                if word == "layer" {
+                    let rule_version = version.unwrap_or(crate::version::SCHEMA_VERSION);
+                    if rule_version < crate::version::ESL_LAYER_VERSION {
+                        return Err(self.error(
+                            start,
+                            word_end,
+                            format!(
+                                "@layer exige version=\"{}\"",
+                                crate::version::ESL_LAYER_VERSION
+                            ),
+                        ));
+                    }
+                    self.skip_whitespace();
+                    let (name, name_end) = take_word(self.source, self.position);
+                    let name = name.trim();
+                    if !is_valid_layer_name(name) {
+                        return Err(self.error(
+                            self.position,
+                            name_end,
+                            format!("nome de layer inválido: '{name}'"),
+                        ));
+                    }
+                    self.position = name_end;
+                    self.skip_whitespace();
+                    self.expect_char(';', start)?;
+                    if !layers.iter().any(|layer| layer == name) {
+                        layers.push(name.to_string());
+                    }
+                    current_layer = Some(name.to_string());
+                    continue;
+                }
+                if word == "cascade" {
+                    let rule_version = version.unwrap_or(crate::version::SCHEMA_VERSION);
+                    if rule_version < crate::version::ESL_LAYER_VERSION {
+                        return Err(self.error(
+                            start,
+                            word_end,
+                            format!(
+                                "@cascade exige version=\"{}\"",
+                                crate::version::ESL_LAYER_VERSION
+                            ),
+                        ));
+                    }
+                    if cascade_seen {
+                        return Err(self.error(start, word_end, "@cascade duplicado"));
+                    }
+                    if blocks.iter().any(|block| !block.rules.is_empty()) {
+                        return Err(self.error(
+                            start,
+                            word_end,
+                            "@cascade deve vir antes das regras",
+                        ));
+                    }
+                    self.skip_whitespace();
+                    let (policy, policy_end) = take_word(self.source, self.position);
+                    if policy != "strict" {
+                        return Err(self.error(
+                            self.position,
+                            policy_end,
+                            format!("política de cascata desconhecida: '{policy}' (use strict)"),
+                        ));
+                    }
+                    self.position = policy_end;
+                    self.skip_whitespace();
+                    self.expect_char(';', start)?;
+                    cascade_seen = true;
+                    cascade = EslCascadePolicy::Strict;
                     continue;
                 }
                 if word != "domain" {
@@ -1141,20 +1403,22 @@ impl<'a> Parser<'a> {
                 });
                 continue;
             }
-            let domain = blocks.last().map(|block| block.domain).ok_or_else(|| {
-                self.error(self.position, self.position, "regra antes de @domain")
-            })?;
-            let rule = self.parse_rule(version.unwrap_or(crate::version::SCHEMA_VERSION))?;
-            let Some(block) = blocks.last_mut() else {
-                unreachable!("domain checked above");
-            };
-            if block.domain == domain {
+            if blocks.is_empty() {
+                return Err(self.error(self.position, self.position, "regra antes de @domain"));
+            }
+            let rule = self.parse_rule(
+                version.unwrap_or(crate::version::SCHEMA_VERSION),
+                current_layer.clone(),
+            )?;
+            if let Some(block) = blocks.last_mut() {
                 block.rules.push(rule);
             }
         }
         Ok(EslStylesheet {
             version: version.unwrap_or(crate::version::SCHEMA_VERSION),
             blocks,
+            layers,
+            cascade,
         })
     }
 
@@ -1169,7 +1433,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn parse_rule(&mut self, version: u32) -> Result<EslRule, Diagnostic> {
+    fn parse_rule(&mut self, version: u32, layer: Option<String>) -> Result<EslRule, Diagnostic> {
         let start = self.position;
         let Some(open) = self.source[self.position..].find('{') else {
             return Err(self.error(start, self.source.len(), "regra sem '{'"));
@@ -1219,6 +1483,7 @@ impl<'a> Parser<'a> {
         Ok(EslRule {
             selector,
             declarations,
+            layer,
             span: self.map.span(start, close + 1),
         })
     }
@@ -1235,6 +1500,19 @@ fn take_word(source: &str, start: usize) -> (&str, usize) {
     (&source[start..end], end)
 }
 
+fn is_valid_layer_name(name: &str) -> bool {
+    let mut characters = name.chars();
+    let Some(first) = characters.next() else {
+        return false;
+    };
+    if first.is_ascii_digit() {
+        return false;
+    }
+    (first.is_ascii_alphabetic() || matches!(first, '_' | '-'))
+        && characters
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+}
+
 /// Parses and validates an ESL stylesheet.
 pub fn parse_esl(source: &str) -> Result<EslStylesheet, Diagnostic> {
     let cleaned = strip_comments(source);
@@ -1246,6 +1524,14 @@ pub fn parse_esl(source: &str) -> Result<EslStylesheet, Diagnostic> {
 pub fn validate_esl(stylesheet: &EslStylesheet) -> Result<(), Diagnostic> {
     for block in &stylesheet.blocks {
         for rule in &block.rules {
+            if let Some(layer) = &rule.layer {
+                if !stylesheet.layers.iter().any(|declared| declared == layer) {
+                    return Err(Diagnostic::validation(
+                        rule.span,
+                        format!("layer não declarada: '{layer}'"),
+                    ));
+                }
+            }
             for declaration in &rule.declarations {
                 if block.domain == EslDomain::Visual
                     && matches!(declaration.value, EslValue::Add(_) | EslValue::Multiply(_))
