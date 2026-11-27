@@ -1098,14 +1098,17 @@ pub fn parse_edl(source: &str) -> Result<EdlDocument, Diagnostic> {
 /// Parses an EDL document without resolving `extends` or `<include>` nodes.
 ///
 /// This is the raw composition stage: entities keep their `extends` references,
-/// root-level includes stay in [`EdlDocument::includes`] and no validation runs.
-/// Hosts that need to inspect the graph before resolving it (for example to
-/// prefetch include sources through an asset system) can use this function and
-/// then run [`EdlDocument::resolve_includes`] or [`parse_edl_with_includes`].
+/// root-level includes stay in [`EdlDocument::includes`] and no composition or
+/// schema-instance validation runs. Document structure (tags, duplicate ids and
+/// the `<schema>` block) is still checked. Hosts that need to inspect the graph
+/// before resolving it (for example to prefetch include sources through an asset
+/// system) can use this function and then run [`EdlDocument::resolve_includes`]
+/// or [`parse_edl_with_includes`].
 ///
 /// # Errors
 ///
-/// Returns a [`Diagnostic`] for syntax errors in the source.
+/// Returns a [`Diagnostic`] for syntax or document-structure errors (including
+/// the `<schema>` block and duplicate ids).
 pub fn parse_edl_unresolved(source: &str) -> Result<EdlDocument, Diagnostic> {
     parse_document(source)
 }
@@ -1220,8 +1223,11 @@ fn validate_resolved(document: &EdlDocument) -> Result<(), Diagnostic> {
                         && field.required
                         && !component.attributes.contains_key(&field.name)
                     {
+                        // The component may be inherited from a prefab, so its
+                        // span can belong to another entity. Point at the
+                        // concrete entity that is missing the field instead.
                         return Err(Diagnostic::validation(
-                            component.span,
+                            entity.span,
                             format!(
                                 "campo obrigatório ausente: '{}' no componente '{}'",
                                 field.name, component.name

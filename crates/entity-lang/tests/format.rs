@@ -163,8 +163,25 @@ fn empty_esl_is_valid_and_stays_empty() {
 }
 
 #[test]
+fn formats_edl_with_unresolved_includes_and_extends() {
+    let source = r#"<edl version="2" namespace="demo">
+<include src="shared.edl" />
+<body>
+<entity id="guard" extends="shared::base">
+<component name="health" max="10" />
+</entity>
+</body>
+</edl>
+"#;
+    let formatted = format_edl(source).expect("formata sem resolver includes");
+    assert!(formatted.contains(r#"<include src="shared.edl" />"#));
+    assert!(formatted.contains(r#"extends="shared::base""#));
+}
+
+#[test]
 fn invalid_sources_return_diagnostics() {
     assert!(format_edl("<edl>").is_err());
+    assert!(format_edl("<edl version=\"2\"><body><entity></body></edl>").is_err());
     assert!(format_esl("@domain nope;").is_err());
     assert!(format_ebl("module m {").is_err());
 }

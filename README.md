@@ -216,6 +216,7 @@ module bandit {
 - [`docs/modding.md`](docs/modding.md) — autoria de mods com EDL/ESL/EBL.
 - [`docs/sandbox.md`](docs/sandbox.md) — modelo de ameaça e checklist de segurança.
 - [`docs/publishing.md`](docs/publishing.md) — checklist de release e publicação no crates.io.
+- [`docs/known-limitations.md`](docs/known-limitations.md) — limitações aceitas e dívidas de API.
 - [`CHANGELOG.md`](CHANGELOG.md) — histórico de versões.
 - [`docs/bevy-integration.md`](docs/bevy-integration.md) — plugin, loaders, `BehaviorInstance`, tick e `BehaviorBridge`.
 - [`docs/roadmap.md`](docs/roadmap.md) — próximas fases, ferramentas e estabilização.

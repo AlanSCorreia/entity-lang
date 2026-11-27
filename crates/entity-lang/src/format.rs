@@ -62,13 +62,22 @@ impl Language {
 
 /// Formats an EDL document.
 ///
+/// Only syntax and document structure are checked: `extends` and `<include>`
+/// are not resolved, and typed schema instances are not validated. The
+/// `<schema>` block and duplicate ids are still checked, so files that depend
+/// on a prefab from another file can be formatted in isolation. For the
+/// complete pipeline, use [`crate::parse_edl_with_includes`]; [`crate::parse_edl`]
+/// covers everything except `<include>` expansion.
+///
 /// # Errors
 ///
-/// Returns a [`Diagnostic`] when the source or the formatted result is invalid.
+/// Returns a [`Diagnostic`] when the source or the formatted result is
+/// syntactically or structurally invalid (including the `<schema>` block and
+/// duplicate ids). Schema-instance validation is not run.
 pub fn format_edl(source: &str) -> Result<String, Diagnostic> {
-    crate::parse_edl(source)?;
+    crate::parse_edl_unresolved(source)?;
     let formatted = format_edl_layout(source);
-    crate::parse_edl(&formatted)?;
+    crate::parse_edl_unresolved(&formatted)?;
     Ok(formatted)
 }
 

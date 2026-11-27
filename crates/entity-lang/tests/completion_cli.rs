@@ -1,18 +1,11 @@
+mod common;
+
 use std::fs;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn cli_prints_matching_values() {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("relógio")
-        .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "entity-lang-complete-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&directory).expect("temp dir");
+    let directory = common::temp_dir("entity-lang-complete");
     let file = directory.join("demo.ebl");
     let source = "actor.grant(SKILL::wo)";
     fs::write(&file, source).expect("write");
@@ -37,15 +30,7 @@ fn cli_prints_matching_values() {
 
 #[test]
 fn cli_completes_schema_properties_for_esl() {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("relógio")
-        .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "entity-lang-complete-schema-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&directory).expect("temp dir");
+    let directory = common::temp_dir("entity-lang-complete-schema");
 
     let schema = directory.join("schema.edl");
     fs::write(
@@ -74,15 +59,7 @@ fn cli_completes_schema_properties_for_esl() {
 
 #[test]
 fn cli_completes_esl_v2_custom_properties_without_a_schema() {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("relógio")
-        .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "entity-lang-complete-var-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&directory).expect("temp dir");
+    let directory = common::temp_dir("entity-lang-complete-var");
 
     let file = directory.join("demo.esl");
     let source = "@version 2;\n@domain visual;\nentity { --accent: #fff; tint: var(--ac";
@@ -112,15 +89,7 @@ fn cli_completes_esl_v2_custom_properties_without_a_schema() {
 
 #[test]
 fn cli_rejects_schema_completion_for_unknown_extension() {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("relógio")
-        .as_nanos();
-    let directory = std::env::temp_dir().join(format!(
-        "entity-lang-complete-schema-error-{}-{unique}",
-        std::process::id()
-    ));
-    fs::create_dir_all(&directory).expect("temp dir");
+    let directory = common::temp_dir("entity-lang-complete-schema-error");
 
     let schema = directory.join("schema.edl");
     fs::write(

@@ -1,6 +1,6 @@
 //! Autocomplete for `NAMESPACE::value` symbols and schema-aware names.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::catalog::SymbolCatalog;
 use crate::esl::EslDomain;
@@ -114,6 +114,12 @@ fn is_ident_char(character: char) -> bool {
 pub struct SchemaCompletion {
     /// Suggested component name (EDL) or property name (ESL).
     pub label: String,
+    /// Component that declares the candidate, when it comes from a schema field.
+    ///
+    /// `None` for component-name candidates, custom properties and symbol
+    /// completions. When several components share a field name, this is the
+    /// first component in sorted order.
+    pub component: Option<String>,
     /// Byte offset where the replacement starts.
     pub replace_start: usize,
     /// Byte offset where the replacement ends (exclusive).
@@ -204,6 +210,7 @@ fn edl_schema_completions(
         .filter(|component| component.name.starts_with(prefix))
         .map(|component| SchemaCompletion {
             label: component.name.clone(),
+            component: None,
             replace_start: value_start,
             replace_end: value_end,
         })
@@ -219,18 +226,21 @@ fn esl_schema_completions(
         return Vec::new();
     };
 
-    let mut labels = BTreeSet::new();
+    let mut labels = BTreeMap::new();
     for component in schema.components() {
         for (name, field) in &component.fields {
             if name.starts_with(&prefix) && domain_allows(domain, field.ty) {
-                labels.insert(name.clone());
+                labels
+                    .entry(name.clone())
+                    .or_insert_with(|| component.name.clone());
             }
         }
     }
     labels
         .into_iter()
-        .map(|label| SchemaCompletion {
+        .map(|(label, component)| SchemaCompletion {
             label,
+            component: Some(component),
             replace_start: start,
             replace_end: end,
         })
@@ -342,7 +352,7 @@ fn esl_enum_value_completion(
     schema: &SchemaCatalog,
 ) -> Option<Vec<SchemaCompletion>> {
     let (start, end, prefix, property, domain) = esl_value_context(source, offset)?;
-    let mut labels = BTreeSet::new();
+    let mut labels = BTreeMap::new();
     for component in schema.components() {
         let Some(field) = component.field(&property) else {
             continue;
@@ -352,11 +362,23 @@ fn esl_enum_value_completion(
         }
         for value in &field.values {
             if value.starts_with(&prefix) {
-                labels.insert(value.clone());
+                labels
+                    .entry(value.clone())
+                    .or_insert_with(|| component.name.clone());
             }
         }
     }
-    Some(completion_items(labels, start, end))
+    Some(
+        labels
+            .into_iter()
+            .map(|(label, component)| SchemaCompletion {
+                label,
+                component: Some(component),
+                replace_start: start,
+                replace_end: end,
+            })
+            .collect(),
+    )
 }
 
 fn custom_property_names(source: &str) -> BTreeSet<String> {
@@ -450,6 +472,7 @@ fn completion_items(
         .into_iter()
         .map(|label| SchemaCompletion {
             label,
+            component: None,
             replace_start,
             replace_end,
         })
@@ -638,7 +661,7 @@ fn attribute_value_range(
 
         let key_start = position;
         while let Some(character) = source[position..].chars().next() {
-            if character.is_whitespace() || matches!(character, '=' | '/' | '>') {
+            if character.is_whitespace() || matches!(character, '=' | '>') {
                 break;
             }
             position += character.len_utf8();
@@ -651,7 +674,14 @@ fn attribute_value_range(
             position += character.len_utf8();
         }
         if !source[position..].starts_with('=') {
-            return None;
+            // A bare or malformed attribute before the target should not
+            // disable completion for the rest of the tag. Defensive guard: if
+            // a future delimiter ever stops the key scan without consuming it,
+            // advance one byte so the loop cannot spin.
+            if position == key_start {
+                position += source[position..].chars().next()?.len_utf8();
+            }
+            continue;
         }
         position += 1;
         while let Some(character) = source[position..].chars().next() {
@@ -663,7 +693,22 @@ fn attribute_value_range(
         let quote = source[position..]
             .chars()
             .next()
-            .filter(|character| matches!(character, '"' | '\''))?;
+            .filter(|character| matches!(character, '"' | '\''));
+        let Some(quote) = quote else {
+            // Completion only makes sense inside quotes: an unquoted target
+            // value is not completed. Other unquoted values are skipped so the
+            // attributes after them still complete.
+            if key == attribute {
+                return None;
+            }
+            while let Some(character) = source[position..].chars().next() {
+                if character.is_whitespace() || matches!(character, '/' | '>') {
+                    break;
+                }
+                position += character.len_utf8();
+            }
+            continue;
+        };
         position += quote.len_utf8();
         let value_start = position;
         let value_end = position + source[position..].find(quote)?;

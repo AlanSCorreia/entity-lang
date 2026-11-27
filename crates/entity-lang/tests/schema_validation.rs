@@ -228,3 +228,23 @@ fn validates_defaults_while_parsing_the_schema() {
         .message
         .contains("tipo inválido: esperado bool"));
 }
+
+#[test]
+fn missing_inherited_required_field_points_to_the_concrete_entity() {
+    let source = r#"<edl version="2">
+<schema><component name="stats"><field name="max" type="int" required="true" /></component></schema>
+<body>
+<entity id="base" prefab="true"><component name="stats" /></entity>
+<entity id="guard" extends="base" />
+</body></edl>"#;
+    let error = parse_edl(source).expect_err("campo obrigatório ausente");
+    assert!(
+        error.message.contains("campo obrigatório ausente"),
+        "mensagem inesperada: {}",
+        error.message
+    );
+    assert_eq!(
+        error.span.line, 5,
+        "span deve apontar para a entidade concreta"
+    );
+}

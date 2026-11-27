@@ -1,16 +1,11 @@
+mod common;
+
 use std::fs;
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn cli_formats_in_place_and_supports_check_mode() {
-    let unique = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("relógio")
-        .as_nanos();
-    let directory =
-        std::env::temp_dir().join(format!("entity-lang-fmt-{}-{unique}", std::process::id()));
-    fs::create_dir_all(&directory).expect("temp dir");
+    let directory = common::temp_dir("entity-lang-fmt");
     let file = directory.join("demo.ebl");
     fs::write(&file, "module m {\nstate a (default) {\n}\n}\n").expect("write");
 

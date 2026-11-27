@@ -48,6 +48,9 @@ let items = schema_completions(source, offset, &schema, Language::Esl);
   campos numéricos são sugeridos; `visual` oferece todos os tipos.
 - Em ESL v2, `schema_completions` também cobre os contextos abaixo.
 - `SchemaCompletion::replace_start`/`replace_end` delimitam o nome atual.
+- `SchemaCompletion::component` informa qual componente declara o campo; é
+  `None` para nomes de componente, custom properties e símbolos, e o primeiro
+  componente em ordem alfabética quando vários compartilham o mesmo campo.
 - Os resultados são ordenados e deduplicados; nomes de campo compartilhados
   entre componentes aparecem uma vez.
 - EBL não consome schema e retorna lista vazia.
