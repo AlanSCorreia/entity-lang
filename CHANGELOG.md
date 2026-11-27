@@ -21,6 +21,11 @@
   avalia expressões constantes, resolve custom properties com
   `validate_esl_against_context` e checa cor, enum, referência de entidade e
   faixa antes de aceitar a declaração.
+- Autocomplete ESL v2 (`esl_completions`): custom properties dentro de
+  `var(--...)`, `strict` em `@cascade` e valores de enum do schema; a CLI usa
+  esse caminho para `.esl`, inclusive sem `--schema`.
+- Novo golden `esl_v2.esl` cobre `@cascade strict`, `@layer`, custom properties e
+  expressões; formatter permanece idempotente.
 - AST: `EslRule` ganha `layer` e `EslStylesheet` ganha `layers`/`cascade`;
   `EslCascadePolicy` é exportado. Consumidores que constroem essas structs por
   literal precisam preencher os novos campos.

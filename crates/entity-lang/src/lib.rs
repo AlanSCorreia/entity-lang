@@ -23,7 +23,8 @@ pub mod version;
 
 pub use catalog::SymbolCatalog;
 pub use completion::{
-    completions, schema_completions, symbol_context, Completion, SchemaCompletion, SymbolContext,
+    completions, esl_completions, schema_completions, symbol_context, Completion, SchemaCompletion,
+    SymbolContext,
 };
 pub use ebl::{parse_ebl, validate_ebl, EblModule};
 pub use edl::{

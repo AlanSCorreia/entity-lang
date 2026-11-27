@@ -9,7 +9,8 @@ use std::fs;
 use std::process::ExitCode;
 
 use entity_lang::{
-    completions, parse_edl, schema_completions, Language, SchemaCatalog, SymbolCatalog,
+    completions, esl_completions, parse_edl, schema_completions, Language, SchemaCatalog,
+    SymbolCatalog,
 };
 
 const USAGE: &str = "uso: entity-lang-complete <arquivo> <byte-offset> [--value NAMESPACE::valor]... [--schema arquivo.edl]";
@@ -81,15 +82,25 @@ fn run() -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    if let Some(schema) = schema {
-        let Some(language) = Language::from_path(&path) else {
-            return Err(format!(
-                "{path}: extensão não suportada para completions de schema (use .edl, .esl ou .ebl)"
-            ));
-        };
-        for completion in schema_completions(&source, offset, &schema, language) {
-            println!("{}", completion.label);
+    if let Some(language) = Language::from_path(&path) {
+        if language == Language::Esl {
+            for completion in esl_completions(&source, offset, schema.as_ref()) {
+                println!("{}", completion.label);
+            }
+            return Ok(ExitCode::SUCCESS);
         }
+        if let Some(schema) = schema {
+            for completion in schema_completions(&source, offset, &schema, language) {
+                println!("{}", completion.label);
+            }
+        }
+        return Ok(ExitCode::SUCCESS);
+    }
+
+    if schema.is_some() {
+        return Err(format!(
+            "{path}: extensão não suportada para completions de schema (use .edl, .esl ou .ebl)"
+        ));
     }
     Ok(ExitCode::SUCCESS)
 }

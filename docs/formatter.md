@@ -33,7 +33,9 @@ let formatted = format_source(Language::Ebl, source)?;
 `Language::from_path`/`from_extension` detectam a linguagem. Toda função formata
 e valida o resultado com o parser correspondente; erros retornam
 [`Diagnostic`](../crates/entity-lang/src/error.rs). No EDL v2, essa validação
-inclui o bloco `<schema>` e a checagem tipada das instâncias.
+inclui o bloco `<schema>` e a checagem tipada das instâncias. No ESL v2,
+`@version`, `@layer`, `@cascade`, custom properties e expressões
+`calc`/`clamp`/`var` são preservados como texto e reparseados após o layout.
 
 ## O que o formatter normaliza
 

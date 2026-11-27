@@ -73,6 +73,44 @@ fn cli_completes_schema_properties_for_esl() {
 }
 
 #[test]
+fn cli_completes_esl_v2_custom_properties_without_a_schema() {
+    let unique = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("relógio")
+        .as_nanos();
+    let directory = std::env::temp_dir().join(format!(
+        "entity-lang-complete-var-{}-{unique}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&directory).expect("temp dir");
+
+    let file = directory.join("demo.esl");
+    let source = "@version 2;\n@domain visual;\nentity { --accent: #fff; tint: var(--ac";
+    fs::write(&file, source).expect("write");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_entity-lang-complete"))
+        .arg(&file)
+        .arg(source.len().to_string())
+        .output()
+        .expect("completion");
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "--accent\n");
+
+    let cascade = directory.join("cascade.esl");
+    let source = "@version 2;\n@cascade st";
+    fs::write(&cascade, source).expect("write");
+    let output = Command::new(env!("CARGO_BIN_EXE_entity-lang-complete"))
+        .arg(&cascade)
+        .arg(source.len().to_string())
+        .output()
+        .expect("completion");
+    assert!(output.status.success());
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "strict\n");
+
+    let _ = fs::remove_dir_all(&directory);
+}
+
+#[test]
 fn cli_rejects_schema_completion_for_unknown_extension() {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)

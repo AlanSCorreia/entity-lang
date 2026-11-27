@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use entity_lang::{
-    format_ebl, format_edl, format_esl, parse_ebl, parse_edl, parse_esl, validate_ebl, EslContext,
-    EslDomain, EslValue, SymbolCatalog, SCHEMA_VERSION,
+    format_ebl, format_edl, format_esl, parse_ebl, parse_edl, parse_esl, validate_ebl,
+    EslCascadePolicy, EslContext, EslDomain, EslValue, SymbolCatalog, SCHEMA_VERSION,
 };
 
 const EDL: &str = include_str!("golden/core.edl");
@@ -11,6 +11,8 @@ const EDL_V2: &str = include_str!("golden/schema_v2.edl");
 const EDL_V2_GOLDEN: &str = include_str!("golden/schema_v2.edl.golden");
 const ESL: &str = include_str!("golden/theme.esl");
 const ESL_GOLDEN: &str = include_str!("golden/theme.esl.golden");
+const ESL_V2: &str = include_str!("golden/esl_v2.esl");
+const ESL_V2_GOLDEN: &str = include_str!("golden/esl_v2.esl.golden");
 const EBL: &str = include_str!("golden/bandit.ebl");
 const EBL_GOLDEN: &str = include_str!("golden/bandit.ebl.golden");
 
@@ -55,6 +57,37 @@ fn golden_edl_v2_parses_formats_and_validates_stably() {
     assert_eq!(
         format_edl(EDL_V2_GOLDEN).expect("idempotente"),
         EDL_V2_GOLDEN
+    );
+}
+
+#[test]
+fn golden_esl_v2_parses_resolves_and_formats_stably() {
+    let sheet = parse_esl(ESL_V2).expect("ESL v2 golden");
+    assert_eq!(sheet.version, 2);
+    assert_eq!(sheet.layers, ["base", "theme"]);
+    assert_eq!(sheet.cascade, EslCascadePolicy::Strict);
+
+    let classes = HashSet::from(["actor".to_string(), "hero".to_string()]);
+    let states = HashSet::new();
+    let attributes = BTreeMap::new();
+    let context = EslContext {
+        tag: "entity",
+        id: "golden:hero",
+        classes: &classes,
+        states: &states,
+        attributes: &attributes,
+    };
+    assert!((sheet.resolve_number(&context, "health", 0.0) - 15.0).abs() < 1e-6);
+    assert_eq!(
+        sheet.resolve_visual(&context, "tint"),
+        Some(EslValue::String("#ffcc00".to_string()))
+    );
+
+    let formatted = format_esl(ESL_V2).expect("format ESL v2");
+    assert_eq!(formatted, ESL_V2_GOLDEN);
+    assert_eq!(
+        format_esl(ESL_V2_GOLDEN).expect("idempotente"),
+        ESL_V2_GOLDEN
     );
 }
 

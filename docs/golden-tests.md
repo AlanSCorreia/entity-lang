@@ -7,6 +7,7 @@ Fixtures canônicas em `crates/entity-lang/tests/golden/`:
 | `core.edl` + `.golden` | header, entidades, componentes, hierarquia e namespaces |
 | `schema_v2.edl` + `.golden` | EDL v2 com `<schema>`, tipos, limites, unidade e validação |
 | `theme.esl` + `.golden` | `@version`, domínios, seletores, cascata stats/visual |
+| `esl_v2.esl` + `.golden` | `@cascade strict`, `@layer`, custom properties, `calc`/`clamp`/`var` |
 | `bandit.ebl` + `.golden` | `version`, memória, senses, estados, handlers, timers e transação |
 | `legacy.esl` / `legacy.ebl` | ausência de cabeçalho → versão atual |
 | `unsupported.*` | versão futura rejeitada com `Diagnostic` e span |

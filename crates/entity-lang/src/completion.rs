@@ -138,9 +138,37 @@ pub fn schema_completions(
     let offset = floor_char_boundary(source, offset);
     match language {
         Language::Edl => edl_schema_completions(source, offset, schema),
-        Language::Esl => esl_schema_completions(source, offset, schema),
+        Language::Esl => esl_completions(source, offset, Some(schema)),
         Language::Ebl => Vec::new(),
     }
+}
+
+/// Returns ESL completions for the context at `offset`.
+///
+/// Besides schema properties and enum values, this understands the v2 syntax:
+/// custom property names inside `var(--...)` and the `strict` value of
+/// `@cascade`. `schema` is optional, so `var()` completions work without an EDL
+/// schema.
+pub fn esl_completions(
+    source: &str,
+    offset: usize,
+    schema: Option<&SchemaCatalog>,
+) -> Vec<SchemaCompletion> {
+    let offset = floor_char_boundary(source, offset);
+
+    if let Some(items) = esl_cascade_completion(source, offset) {
+        return items;
+    }
+    if let Some(items) = esl_var_completion(source, offset) {
+        return items;
+    }
+    if let Some(schema) = schema {
+        if let Some(items) = esl_enum_value_completion(source, offset, schema) {
+            return items;
+        }
+        return esl_schema_completions(source, offset, schema);
+    }
+    Vec::new()
 }
 
 fn edl_schema_completions(
@@ -214,6 +242,254 @@ fn domain_allows(domain: Option<EslDomain>, ty: FieldType) -> bool {
         Some(EslDomain::Stats) => matches!(ty, FieldType::Integer | FieldType::Float),
         Some(EslDomain::Visual) | None => true,
     }
+}
+
+fn esl_cascade_completion(source: &str, offset: usize) -> Option<Vec<SchemaCompletion>> {
+    let state = scan_esl(source, offset);
+    if state.in_comment || state.quote.is_some() || state.depth != 0 {
+        return None;
+    }
+    let revision = source[..offset].rfind("@cascade")?;
+    let state_at_revision = scan_esl(source, revision);
+    if state_at_revision.in_comment || state_at_revision.quote.is_some() {
+        return None;
+    }
+    if revision > 0 {
+        let previous = source[..revision].chars().next_back()?;
+        if !previous.is_whitespace() && !matches!(previous, ';' | '}') {
+            return None;
+        }
+    }
+    if source[..revision].contains('{') {
+        return None;
+    }
+    let rest = &source[revision + "@cascade".len()..offset];
+    if rest.contains(';') {
+        return None;
+    }
+    let mut start = revision + "@cascade".len();
+    while start < offset
+        && source[start..offset]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+    {
+        start += source[start..].chars().next()?.len_utf8();
+    }
+    let prefix = &source[start..offset];
+    if prefix.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let end = value_end(source, offset);
+    Some(completion_items(
+        ["strict"]
+            .into_iter()
+            .filter(|value| value.starts_with(prefix))
+            .map(str::to_string)
+            .collect(),
+        start,
+        end,
+    ))
+}
+
+fn esl_var_completion(source: &str, offset: usize) -> Option<Vec<SchemaCompletion>> {
+    let state = scan_esl(source, offset);
+    if state.in_comment || state.quote.is_some() {
+        return None;
+    }
+    let call = source[..offset].rfind("var(")?;
+    let state_at_call = scan_esl(source, call);
+    if state_at_call.in_comment || state_at_call.quote.is_some() {
+        return None;
+    }
+    if call > 0 {
+        let previous = source[..call].chars().next_back()?;
+        if is_ident_char(previous) {
+            return None;
+        }
+    }
+    let argument = &source[call + "var(".len()..offset];
+    if argument.contains(')') || argument.contains(',') {
+        return None;
+    }
+    let mut start = call + "var(".len();
+    while start < offset
+        && source[start..offset]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+    {
+        start += source[start..].chars().next()?.len_utf8();
+    }
+    let prefix = &source[start..offset];
+    if !(prefix.is_empty() || prefix == "-" || prefix.starts_with("--")) {
+        return None;
+    }
+    let end = value_end(source, offset);
+    Some(completion_items(
+        custom_property_names(source)
+            .into_iter()
+            .filter(|name| name.starts_with(prefix))
+            .collect(),
+        start,
+        end,
+    ))
+}
+
+fn esl_enum_value_completion(
+    source: &str,
+    offset: usize,
+    schema: &SchemaCatalog,
+) -> Option<Vec<SchemaCompletion>> {
+    let (start, end, prefix, property, domain) = esl_value_context(source, offset)?;
+    let mut labels = BTreeSet::new();
+    for component in schema.components() {
+        let Some(field) = component.field(&property) else {
+            continue;
+        };
+        if field.ty != FieldType::Enum || !domain_allows(domain, field.ty) {
+            continue;
+        }
+        for value in &field.values {
+            if value.starts_with(&prefix) {
+                labels.insert(value.clone());
+            }
+        }
+    }
+    Some(completion_items(labels, start, end))
+}
+
+fn custom_property_names(source: &str) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut index = 0usize;
+    let mut in_comment = false;
+    let mut quote = None;
+    let mut escaped = false;
+
+    while index < source.len() {
+        let rest = &source[index..];
+        let Some(character) = rest.chars().next() else {
+            break;
+        };
+        if in_comment {
+            if rest.starts_with("*/") {
+                in_comment = false;
+                index += 2;
+            } else {
+                index += character.len_utf8();
+            }
+            continue;
+        }
+        if let Some(current) = quote {
+            if escaped {
+                escaped = false;
+            } else if character == '\\' {
+                escaped = true;
+            } else if character == current {
+                quote = None;
+            }
+            index += character.len_utf8();
+            continue;
+        }
+        if rest.starts_with("/*") {
+            in_comment = true;
+            index += 2;
+            continue;
+        }
+        if matches!(character, '"' | '\'') {
+            quote = Some(character);
+            index += character.len_utf8();
+            continue;
+        }
+        if rest.starts_with("--") {
+            if index > 0 {
+                let previous = source[..index].chars().next_back();
+                if previous.is_some_and(|character| is_property_char(character) || character == '-')
+                {
+                    index += 1;
+                    continue;
+                }
+            }
+            let mut end = index + 2;
+            while let Some(character) = source[end..].chars().next() {
+                if is_property_char(character) || character == '-' {
+                    end += character.len_utf8();
+                } else {
+                    break;
+                }
+            }
+            if end > index + 2 && source[end..].trim_start().starts_with(':') {
+                names.insert(source[index..end].to_string());
+                index = end;
+                continue;
+            }
+        }
+        index += character.len_utf8();
+    }
+    names
+}
+
+fn value_end(source: &str, offset: usize) -> usize {
+    let mut end = offset;
+    while let Some(character) = source[end..].chars().next() {
+        if is_property_char(character) || character == '-' {
+            end += character.len_utf8();
+        } else {
+            break;
+        }
+    }
+    end
+}
+
+fn completion_items(
+    labels: BTreeSet<String>,
+    replace_start: usize,
+    replace_end: usize,
+) -> Vec<SchemaCompletion> {
+    labels
+        .into_iter()
+        .map(|label| SchemaCompletion {
+            label,
+            replace_start,
+            replace_end,
+        })
+        .collect()
+}
+
+fn esl_value_context(
+    source: &str,
+    offset: usize,
+) -> Option<(usize, usize, String, String, Option<EslDomain>)> {
+    let state = scan_esl(source, offset);
+    if state.in_comment || state.depth == 0 {
+        return None;
+    }
+    let boundary = source[..offset]
+        .rfind([';', '{', '}'])
+        .map_or(0, |index| index + 1);
+    let colon = boundary + source[boundary..offset].find(':')?;
+    let property = source[boundary..colon].trim();
+    if property.is_empty() || property.contains([':', '{', '}']) {
+        return None;
+    }
+    let mut start = colon + 1;
+    while start < offset
+        && source[start..offset]
+            .chars()
+            .next()
+            .is_some_and(char::is_whitespace)
+    {
+        start += source[start..].chars().next()?.len_utf8();
+    }
+    if start < offset && matches!(source[start..].chars().next(), Some('"') | Some('\'')) {
+        start += source[start..].chars().next()?.len_utf8();
+    }
+    if start > offset || source[start..offset].contains([';', '{', '}']) {
+        return None;
+    }
+    let prefix = source[start..offset].to_string();
+    let end = value_end(source, offset);
+    Some((start, end, prefix, property.to_string(), state.domain))
 }
 
 fn esl_property_context(

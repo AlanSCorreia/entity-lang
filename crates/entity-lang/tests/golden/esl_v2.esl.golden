@@ -1,0 +1,17 @@
+@version 2;
+@cascade strict;
+@layer base;
+@domain stats;
+entity.actor {
+    --base: 10;
+    health: calc(var(--base) * 2);
+}
+@layer theme;
+entity.hero {
+    health: clamp(0, calc(var(--base) + 5), 100);
+}
+@domain visual;
+entity.actor {
+    --accent: "#ffcc00";
+    tint: var(--accent);
+}
