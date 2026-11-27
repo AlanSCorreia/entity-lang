@@ -20,7 +20,7 @@ cargo publish --dry-run -p entity-lang
 Se estiver inspecionando antes de commitar, use `--allow-dirty` apenas
 localmente; a publicação real exige árvore limpa.
 
-O adapter depende de `entity-lang = "0.1.0"` do registry. Ele só pode ser
+O adapter depende de `entity-lang = "0.2.0"` do registry. Ele só pode ser
 empacotado/verificado depois que o core estiver publicado e o índice do
 crates.io tiver atualizado; `--no-verify` não é suficiente para contornar essa
 resolução.
@@ -48,14 +48,14 @@ cargo publish -p entity-lang
 cargo publish -p entity-lang-bevy
 
 # 3. tag da release
-git tag v0.1.0
-git push origin v0.1.0
+git tag v0.2.0
+git push origin v0.2.0
 ```
 
 ## Pós-publicação
 
 - Confirme as páginas do crates.io e docs.rs.
-- Verifique que `entity-lang-bevy` resolve `entity-lang = "0.1.0"` do registry.
+- Verifique que `entity-lang-bevy` resolve `entity-lang = "0.2.0"` do registry.
 - Atualize o README/roadmap se a versão mudar.
 - Para a próxima release, siga a política de `docs/versioning.md`: major para
   breaking, minor para aditivo, patch para correções.

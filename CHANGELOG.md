@@ -1,6 +1,20 @@
 # Changelog
 
-## Não lançado
+## 0.2.0 — 2026-11-27
+
+Primeira versão com o schema `2` como padrão estável: EDL v2 (schema tipado,
+composição), ESL v2 (expressões, camadas, cascata estrita) e aplicação
+automática no Bevy. Arquivos v1 continuam válidos.
+
+- `format_edl` valida apenas sintaxe e estrutura: não resolve `extends` nem
+  `<include>`, permitindo formatar arquivos que dependem de outro arquivo.
+- Diagnóstico de campo `required` herdado aponta para a entidade concreta, não
+  para o prefab.
+- `SchemaCompletion` ganha `component: Option<String>`, indicando o componente
+  que declara a propriedade.
+- Completions EDL toleram atributos malformados antes do `name` e não dividem
+  nomes de atributo em `/`.
+- Limitações aceitas e dívidas de API documentadas em `docs/known-limitations.md`.
 
 - ESL v2 (`@version 2`) passa a reconhecer `calc()`, `clamp()` e `var(--x)` como
   `EslValue::Expression` em vez de `EslValue::Symbol`. Consumidores que já

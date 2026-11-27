@@ -8,7 +8,7 @@ de host e catálogo de ações.
 
 ```toml
 [dependencies]
-entity-lang-bevy = "0.1"
+entity-lang-bevy = "0.2"
 ```
 
 ```rust

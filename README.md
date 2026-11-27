@@ -1,158 +1,159 @@
 # entity-lang
 
-> **Status: congelado em 2026-11-27.** Experimento pessoal encerrado; não há
-> suporte, desenvolvimento nem publicação de novas versões. O código fica como
-> referência de estudo. As versões `0.1.0` publicadas no crates.io devem ser
-> *yanked* (veja o comando em [`docs/status.md`](docs/status.md)).
+Três linguagens declarativas e um runtime determinístico para descrever
+entidades, valores e comportamentos de jogos com ECS — sem recompilar o jogo
+para cada mudança de conteúdo.
 
-Linguagens de conteúdo declarativas para jogos com ECS, independentes de engine.
+O núcleo (`entity-lang`) não depende de engine. A integração com Bevy 0.20 fica
+em um crate separado (`entity-lang-bevy`).
 
-O projeto nasceu do que já funcionava no **voxel-craft** (parser VML, cascata VSS e o
-desenho da linguagem de comportamento), mas foi separado e renomeado para servir
-qualquer jogo com estrutura de entidades e componentes.
+## O problema que ele resolve
 
-## As três linguagens
+Em um jogo com ECS, três coisas costumam ficar espalhadas entre código, tabelas
+e arquivos de configuração:
 
-| Linguagem | Extensão | Papel |
+1. **Quais entidades existem** e quais componentes/dados cada uma tem.
+2. **Como valores são calculados** a partir de estado (buff, classe, nível).
+3. **Como a entidade se comporta** ao longo do tempo (patrulhar, perseguir,
+   atacar, fugir).
+
+O projeto separa essas três responsabilidades em três formatos declarativos,
+com validação, spans de erro e um runtime que pode ser testado sem engine.
+
+| Linguagem | Extensão | Responsabilidade |
 |---|---|---|
-| **EDL** — Entity Definition Language | `.edl` | Entidades, classes, componentes e dados declarativos |
-| **ESL** — Entity Style Language | `.esl` | Cascata de propriedades com domínios `stats` e `visual` |
-| **EBL** — Entity Behavior Language | `.ebl` | Módulos de comportamento: estados, eventos, timers, memória e transações |
+| **EDL** — Entity Definition Language | `.edl` | Entidades, classes, componentes, prefabs e schema |
+| **ESL** — Entity Style Language | `.esl` | Cascata de valores por seletor e domínio |
+| **EBL** — Entity Behavior Language | `.ebl` | Estados, eventos, timers, memória e transações |
 
-O núcleo não depende de Bevy. A integração fica no crate separado
-`entity-lang-bevy`.
+## Começando
 
-## Estado desta versão
-
-Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
-
-- Parsers, ASTs, spans e validação para EDL, ESL e EBL.
-- Cascata ESL `(base + adds) * multipliers` no domínio `stats`.
-- Domínio `visual` separado, sem modificadores numéricos.
-- EBL estrutural com validação de estados, transições, timers e símbolos.
-- Runtime EBL determinístico: scheduler, estados, timers, eventos, memória,
-  transações, orçamento e replay.
-- Loaders de asset Bevy 0.20 para `.edl`, `.esl` e `.ebl`.
-- Adapter Bevy com `BehaviorInstance`, tick em `FixedUpdate`, eventos
-  `BehaviorEvent`/`BehaviorEmit`, mapeamento de efeitos via
-  `BehaviorEffectHandler` e catálogo de ações.
-- Exemplo Bevy que carrega os três formatos e exemplo headless `patrol`
-  (patrulha, combate e busca).
-- Formatter de layout para EDL/ESL/EBL e CLI `entity-lang-fmt` com `--check`.
-- Diagnósticos com spans em parsers, validação e runtime.
-- Autocomplete de `NAMESPACE::valor` e de componentes/campos do schema
-  (engine + CLI `entity-lang-complete`).
-- Trace opcional por módulo/handler (`TickConfig::trace`, `TickReport::trace`).
-- Perfil de custo por handler (`Instance::enable_profiling`, `CostProfile`).
-- Schema versionado (`SCHEMA_VERSION = 2`, faixa pública
-  `MIN_SCHEMA_VERSION..=MAX_SCHEMA_VERSION`) com `version` no EBL, `@version`
-  no ESL e política de depreciação documentada.
-- EDL v2 opcional com bloco `<schema>` (`<component>`/`<field>`), exposto em
-  `EdlDocument.schema`, com validação tipada de instâncias e arquivos v1
-  válidos.
-- Validação ESL contra schema (`validate_esl_against`): propriedade, domínio,
-  unidade e faixa.
-- Referências de entidade tipadas (`scope="entity"`) validadas após
-  includes/extends.
-- Includes EDL com `IncludeResolver` injetado (core sem filesystem) e detecção
-  de ciclo.
-- Resolver de includes no adapter Bevy via `LoadContext`/`AssetServer`, com
-  caminhos relativos ao arquivo declarante e arquivos incluídos como
-  dependências do loader.
-- Composição EDL com `extends`/prefabs, merge determinístico e detecção de
-  ciclo.
-- Schema de componentes em runtime (`SchemaCatalog`, `FieldType`), com
-  inferência best-effort a partir das instâncias do EDL v1.
-- ESL v2 opt-in com expressões `calc()`, `clamp()` e `var(--x)` no AST, sem
-  alterar o significado de símbolos em v1, avaliador determinístico com
-  detecção de ciclo/profundidade, cascata de custom properties,
-  `@layer`/`@cascade strict`, validação tipada contra schema (cor, enum,
-  referência e faixa), autocomplete v2, golden files, seletores com
-  ancestrais/combinadores/`:not`/`:is`, aplicação automática no adapter Bevy
-  (`EslBinding`/`EslResolved`) e mapeamento para componentes ECS
-  (`ComponentBinding`).
-- Golden files EDL/ESL/EBL e testes de compatibilidade/format/idempotência.
-- Guias de modding e sandbox para conteúdo de terceiros.
-- Crates preparados para publicação (README/LICENSE por crate, metadados e
-  changelog).
-
-Fora do escopo desta versão:
-
-- Codegen, LSP completo e hot reload.
-- Compatibilidade com VML/VSS/VAI/VSL antigos. O contrato é somente V2.
-
-## Workspace
-
-```text
-crates/
-  entity-lang/        # core: parsers, AST, validação, cascata, runtime EBL
-  entity-lang-bevy/   # adapter Bevy 0.20: AssetLoader, Plugin, BehaviorInstance, tick
-docs/
-  language-spec.md
-  runtime.md
-  formatter.md
-  completion.md
-  versioning.md
-  golden-tests.md
-  modding.md
-  sandbox.md
-  publishing.md
-  bevy-integration.md
-  migration-from-voxel-craft.md
-```
-
-## Uso rápido
+Requisitos: Rust 1.97+.
 
 ```bash
+git clone https://github.com/AlanSCorreia/entity-lang
+cd entity-lang
+
 cargo test --workspace
 cargo run -p entity-lang-bevy --example load_assets
 cargo run -p entity-lang-bevy --example patrol
-cargo run -p entity-lang --bin entity-lang-fmt -- --check crates/entity-lang-bevy/assets/*.ebl
-cargo run -p entity-lang --bin entity-lang-complete -- exemplo.ebl 42 --value SKILL::woodcutting
 ```
 
-Saída esperada do exemplo:
+O primeiro exemplo carrega os três formatos e imprime:
 
 ```text
 entity-lang OK: entities=3 esl_rules=5 ebl_modules=1
 ```
 
-## Bevy
+O segundo simula uma entidade que patrulha, entra em combate e volta a
+patrulhar, com tick fixo e determinístico.
 
-```rust
-use bevy::asset::AssetPlugin;
-use bevy::prelude::*;
-use entity_lang_bevy::{EntityLanguagePlugin, EntityLanguageRegistry, EntityLanguageStatus};
+## Um exemplo mínimo
 
-fn main() {
-    App::new()
-        .add_plugins(MinimalPlugins)
-        .add_plugins(AssetPlugin::default())
-        .add_plugins(EntityLanguagePlugin)
-        .add_systems(Startup, load)
-        .run();
-}
+**EDL** — o mundo:
 
-fn load(mut registry: ResMut<EntityLanguageRegistry>, assets: Res<AssetServer>) {
-    registry.load_edl(&assets, "core.edl");
-    registry.load_esl(&assets, "theme.esl");
-    registry.load_ebl(&assets, "bandit.ebl");
+```xml
+<edl version="2" namespace="demo">
+  <schema>
+    <component name="health">
+      <field name="max" type="f32" default="100" min="0" />
+    </component>
+  </schema>
+  <body>
+    <entity id="player" class="actor">
+      <component name="health" max="100" />
+    </entity>
+  </body>
+</edl>
+```
+
+**ESL** — os valores:
+
+```css
+@version 2;
+@domain stats;
+
+entity.actor { health: 100; }
+entity.actor:burning { health: *0.5; }
+#demo::player { health: +20; }
+```
+
+Com o player em `burning`, a cascata resolve `(100 + 20) * 0.5 = 60`.
+
+**EBL** — o comportamento:
+
+```text
+module bandit {
+  state patrol (default) {
+    when target? -> combat
+    every 1.0s { wander(around: spawn, radius: 12.0) }
+  }
+
+  state combat {
+    when target? and target.distance <= 2.0 {
+      attack(target)
+    } else {
+      chase(target, speed: 1.15)
+    }
+  }
 }
 ```
 
-O recurso `EntityLanguageStatus` passa de `Pending` para `Ready` ou `Failed`.
-Os assets ficam disponíveis em `Assets<EdlAsset>`, `Assets<EslAsset>` e
-`Assets<EblAsset>`.
+O jogo implementa `BehaviorHost` para leituras e recebe `Command`s (ações,
+escritas e eventos) depois de cada tick. O runtime nunca muta o mundo
+diretamente.
 
-## Runtime EBL (core)
+## Como as peças se encaixam
 
-O runtime é independente de Bevy e recebe leituras/efeitos por um
-`BehaviorHost`. Ações e escritas viram `Command` e são aplicadas depois do tick.
+```text
+.edl  ──parse──► EdlDocument ──schema──┐
+                                       ├──► validação de instâncias
+.esl  ──parse──► EslStylesheet ────────┘
+                          │
+                          ▼
+                   cascata por seletor
+
+.ebl  ──parse──► EblModule ──► Runtime ──tick──► CommandBuffer ──► host
+                                  │
+                                  └── estado, memória, timers, eventos
+```
+
+No adapter Bevy, `BehaviorInstance` roda em `FixedUpdate`; `EslBinding` resolve
+a cascata por entidade e `ComponentBinding` aplica os campos nos componentes
+ECS.
+
+## Para quem está aprendendo
+
+O código foi organizado para ser lido em camadas. Sugestão de ordem:
+
+1. `crates/entity-lang/src/span.rs` e `error.rs` — como erros carregam posição.
+2. `edl.rs` — parser XML-like, schema, `extends` e includes.
+3. `esl.rs` — lexer/parser CSS-like e a cascata.
+4. `ebl/` — lexer, parser, AST e validação.
+5. `runtime/` — `eval.rs` (execução), `host.rs` (fronteira com o jogo) e
+   `mod.rs` (tick, timers, eventos).
+6. `schema.rs` e `completion.rs` — validação tipada e ferramentas.
+7. `crates/entity-lang-bevy/src/behavior.rs` — como um adapter ECS se conecta.
+
+Testes úteis como mapa:
+
+```bash
+cargo test -p entity-lang --test runtime   # ciclo de vida EBL e replay
+cargo test -p entity-lang --test golden    # compatibilidade de formato
+cargo test -p entity-lang --test esl       # cascata e expressões
+cargo test -p entity-lang-bevy --test behavior
+```
+
+## API principal
+
+```rust
+use entity_lang::{parse_edl, parse_esl, parse_ebl, validate_esl_against};
+```
 
 ```rust
 use entity_lang::runtime::{EntityId, Event, Runtime, TickConfig};
 
-let module = entity_lang::parse_ebl(source)?;
+let module = parse_ebl(source)?;
 let runtime = Runtime::new(TickConfig::default());
 let mut instance = runtime.spawn(&module, EntityId(1), &mut host)?;
 
@@ -163,77 +164,52 @@ for command in report.commands {
 }
 ```
 
-O contrato de `BehaviorHost`, ordem do tick, timers, transações e orçamento está
-em [`docs/runtime.md`](docs/runtime.md).
+No Bevy:
 
-## Exemplos de sintaxe
-
-EDL:
-
-```xml
-<edl version="1" namespace="demo">
-  <body>
-    <entity id="player" class="actor">
-      <component name="health" max="100" />
-    </entity>
-  </body>
-</edl>
+```rust
+App::new()
+    .add_plugins(MinimalPlugins)
+    .add_plugins(AssetPlugin::default())
+    .add_plugins(EntityLanguagePlugin)
+    .add_plugins(BehaviorPlugin::<MyBridge>::default())
+    .run();
 ```
 
-ESL:
+## Ferramentas
 
-```css
-@domain stats;
-entity.actor { health: 100; speed: 4.5 units/s; }
-entity.actor:burning { health: *0.5; }
+```bash
+# formatter (layout; preserva comentários)
+cargo run -p entity-lang --bin entity-lang-fmt -- assets/core.edl
 
-@domain visual;
-#demo::player { tint: "#00ff00"; }
-```
-
-EBL:
-
-```text
-module bandit {
-  state patrol (default) {
-    when sight.sees(player) -> combat
-    every 1.0s { wander(around: spawn, radius: 12.0 blocks) }
-  }
-
-  state combat {
-    when target? and target.distance <= self.weapon_reach {
-      attack(target)
-    } else when target? {
-      chase(target, speed: 1.15 blocks/s)
-    }
-  }
-}
+# autocomplete de NAMESPACE::valor ou de propriedades do schema
+cargo run -p entity-lang --bin entity-lang-complete -- arquivo.ebl 42 \
+  --value SKILL::woodcutting
 ```
 
 ## Documentação
 
-- [`docs/language-spec.md`](docs/language-spec.md) — sintaxe e semântica de EDL, ESL e EBL.
-- [`docs/runtime.md`](docs/runtime.md) — interpretador, host, tick, timers, transações e orçamento.
-- [`docs/formatter.md`](docs/formatter.md) — formatter de layout e CLI `entity-lang-fmt`.
-- [`docs/completion.md`](docs/completion.md) — autocomplete de `NAMESPACE::valor` e CLI `entity-lang-complete`.
-- [`docs/versioning.md`](docs/versioning.md) — schema, compatibilidade e depreciação.
-- [`docs/golden-tests.md`](docs/golden-tests.md) — fixtures canônicas e atualização de goldens.
-- [`docs/modding.md`](docs/modding.md) — autoria de mods com EDL/ESL/EBL.
-- [`docs/sandbox.md`](docs/sandbox.md) — modelo de ameaça e checklist de segurança.
-- [`docs/publishing.md`](docs/publishing.md) — checklist de release e publicação no crates.io.
-- [`docs/known-limitations.md`](docs/known-limitations.md) — limitações aceitas e dívidas de API.
-- [`CHANGELOG.md`](CHANGELOG.md) — histórico de versões.
-- [`docs/bevy-integration.md`](docs/bevy-integration.md) — plugin, loaders, `BehaviorInstance`, tick e `BehaviorBridge`.
-- [`docs/roadmap.md`](docs/roadmap.md) — próximas fases, ferramentas e estabilização.
-- [`docs/migration-from-voxel-craft.md`](docs/migration-from-voxel-craft.md) — o que foi portado e o que mudou.
+- [`docs/language-spec.md`](docs/language-spec.md) — sintaxe e semântica.
+- [`docs/runtime.md`](docs/runtime.md) — tick, host, timers, transações.
+- [`docs/bevy-integration.md`](docs/bevy-integration.md) — plugin e adapter.
+- [`docs/formatter.md`](docs/formatter.md) e [`docs/completion.md`](docs/completion.md) — ferramentas.
+- [`docs/versioning.md`](docs/versioning.md) — schema e compatibilidade.
+- [`docs/modding.md`](docs/modding.md) e [`docs/sandbox.md`](docs/sandbox.md) — conteúdo de terceiros.
+- [`docs/known-limitations.md`](docs/known-limitations.md) — o que não é suportado.
+- [`docs/roadmap.md`](docs/roadmap.md) — fases concluídas e próximas.
+- [`CHANGELOG.md`](CHANGELOG.md) — histórico.
 
-## CI local
+## Estado
 
-```bash
-./tools/ci.sh
-```
+Versão atual: **0.2.0**. Schema estável: **2** (arquivos v1 continuam válidos).
 
-O script roda `fmt`, `clippy`, testes do workspace e `check` do exemplo Bevy.
+- Core independente de engine; adapter Bevy 0.20 separado.
+- EDL com schema tipado, prefabs, includes e referências.
+- ESL com cascata, camadas, expressões e aplicação automática no Bevy.
+- EBL com runtime determinístico, replay, orçamento e perfil por handler.
+- 236 testes, golden files e CI local (`./tools/ci.sh`).
+
+Itens fora do escopo e dívidas conhecidas estão em
+[`docs/known-limitations.md`](docs/known-limitations.md).
 
 ## Licença
 

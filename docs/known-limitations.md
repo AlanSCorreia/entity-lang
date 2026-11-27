@@ -36,8 +36,8 @@ Estado após a rodada de automação que concluiu as fases 1.1 a 2.0.
 - **Referências não cruzam namespace sem qualificação.** `scope="entity"`
   resolve o id no namespace da própria entidade; para outro namespace, use
   `ns::id`. É a regra determinística documentada em `language-spec.md`.
-- **Publicação de 0.2.0 ainda não feita.** É uma etapa de release, não uma
-  limitação de código; depende de token do crates.io e da checklist em
+- **Publicação no crates.io ainda está em 0.1.0.** O release 0.2.0 existe no
+  GitHub; publicar no crates.io depende de token e da checklist em
   `publishing.md`.
 
 ## Dívidas de API

@@ -1413,11 +1413,11 @@ dependencies = [
 
 [[package]]
 name = "entity-lang"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "entity-lang-bevy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bevy",
  "entity-lang",

@@ -3,7 +3,7 @@ members = ["crates/entity-lang", "crates/entity-lang-bevy"]
 resolver = "2"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.97.1"
 license = "MIT"
@@ -11,7 +11,7 @@ repository = "https://github.com/AlanSCorreia/entity-lang"
 authors = ["Alan S. Correia"]
 
 [workspace.dependencies]
-entity-lang = { path = "crates/entity-lang", version = "0.1.0" }
+entity-lang = { path = "crates/entity-lang", version = "0.2.0" }
 bevy = { version = "0.20.1", default-features = false, features = ["bevy_asset", "bevy_log", "multi_threaded", "std"] }
 
 [profile.dev]

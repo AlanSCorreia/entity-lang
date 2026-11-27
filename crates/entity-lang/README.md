@@ -13,7 +13,7 @@ Bevy ou de engine.
 
 ```toml
 [dependencies]
-entity-lang = "0.1"
+entity-lang = "0.2"
 ```
 
 ```rust
