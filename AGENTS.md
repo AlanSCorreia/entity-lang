@@ -85,6 +85,17 @@ No fim, informe:
 - resultado do `rust-reviewer` (P0/P1/P2);
 - próximo item sugerido.
 
+### Automação opcional
+
+`./tools/next-step.sh [max_iteracoes] [session_id] [--commit] [--model ID]`
+repete o gatilho acima até não haver `- [ ]` em `docs/roadmap.md`. Ele para
+com árvore suja, item que não avançou, CI vermelho antes do commit ou limite
+de iterações. Sem `session_id`, cria uma sessão dedicada em vez de usar
+`--continue`. Com `--commit`, roda `./tools/ci.sh` e commita cada item
+concluído. `--model`/`NEXT_STEP_MODEL` evita depender do modelo padrão do
+agente. Usa `--auto`, então só rode quando quiser execução sem confirmação a
+cada etapa.
+
 ## Regras permanentes
 
 - **Core independente**: `crates/entity-lang` não depende de Bevy, ECS ou engine.

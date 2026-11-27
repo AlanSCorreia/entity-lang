@@ -45,6 +45,43 @@
 - [x] Documentação de modding e sandbox.
 - [x] Publicação dos crates (`entity-lang` e `entity-lang-bevy` 0.1.0 no crates.io).
 
+## 1.1 — Contrato compartilhado EDL↔ESL (planejada)
+
+Decisões fixadas: schema no bloco `<schema>` da raiz, `EdlDocument.schema`
+público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
+
+- [ ] `Diagnostics` agregado em `error.rs` e faixa de versões suportadas em `version.rs`.
+- [ ] Módulo `schema` com `FieldType`, `FieldSchema`, `ComponentSchema` e `SchemaCatalog::from_edl`.
+- [ ] EDL v2: bloco `<schema>` com `<component>`/`<field>` e `EdlDocument.schema`.
+- [ ] Validação tipada do EDL (tipo, `min`/`max`, `required`, `default`, campo desconhecido).
+- [ ] `validate_esl_against`: propriedade, domínio, unidade e faixa contra o schema.
+- [ ] Formatter e autocomplete cientes do schema; golden files v2.
+- [ ] Documentar o schema em `docs/language-spec.md` e `docs/bevy-integration.md`.
+
+## 1.2 — Composição EDL (planejada)
+
+- [ ] `extends`/prefabs com merge determinístico e detecção de ciclo.
+- [ ] `<include src>` com `IncludeResolver` injetado (core sem filesystem).
+- [ ] Referências tipadas (`scope="entity"`) validadas após includes/extends.
+- [ ] Resolver de includes no adapter Bevy usando `AssetServer`.
+- [ ] Testes de composição, ciclo e referência inexistente.
+
+## 1.3 — ESL expressivo (planejada)
+
+- [ ] ESL `@version 2` com `calc()`, `var(--x)` e `clamp()` (sem colidir com `Symbol`).
+- [ ] Avaliador determinístico com detecção de ciclo e profundidade máxima.
+- [ ] Custom properties e cascata de `var()`.
+- [ ] `@layer` e política `@cascade strict` (opt-in).
+- [ ] Valores tipados (`color`, enum, referência, range) contra o schema.
+- [ ] Formatter, autocomplete e golden files para a sintaxe v2.
+
+## 2.0 — Seletores e aplicação automática (planejada)
+
+- [ ] `EslContext` com `EslSubject` e ancestrais; `:not`, `:is` e combinadores.
+- [ ] `EslBinding` e sistema de aplicação automática no adapter Bevy.
+- [ ] Trait `ComponentBinding` no registry para mapear campos EDL → componentes ECS.
+- [ ] `strict` como padrão, guia de migração e schema v2 estável.
+
 ## Fora de escopo
 
 - Compatibilidade com VML/VSS/VAI/VSL antigos.
