@@ -23,13 +23,13 @@ impl Fixture {
 }
 
 fn context<'a>(fixture: &'a Fixture, tag: &'a str, id: &'a str) -> EslContext<'a> {
-    EslContext {
+    EslContext::from_parts(
         tag,
         id,
-        classes: &fixture.classes,
-        states: &fixture.states,
-        attributes: &fixture.attributes,
-    }
+        &fixture.classes,
+        &fixture.states,
+        &fixture.attributes,
+    )
 }
 
 #[test]

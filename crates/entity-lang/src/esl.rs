@@ -68,52 +68,176 @@ pub struct EslAttribute {
     pub value: String,
 }
 
+/// Combinator between two compound selectors.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EslCombinator {
+    /// Whitespace: the left side matches any ancestor.
+    Descendant,
+    /// `>`: the left side matches the direct parent.
+    Child,
+}
+
+/// `:not(...)` / `:is(...)` pseudo-class.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EslPseudo {
+    /// None of the selectors may match.
+    Not(Vec<EslSelector>),
+    /// At least one of the selectors must match.
+    Is(Vec<EslSelector>),
+}
+
+/// One compound selector such as `entity.actor:burning[level>=2]:not(.dead)`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EslCompound {
+    pub tag: Option<String>,
+    pub id: Option<String>,
+    pub classes: Vec<String>,
+    pub states: Vec<String>,
+    pub attributes: Vec<EslAttribute>,
+    pub pseudos: Vec<EslPseudo>,
+}
+
+impl EslCompound {
+    fn matches(&self, context: &EslContext<'_>) -> bool {
+        let subject = &context.subject;
+        if let Some(target) = &self.tag {
+            if target != subject.tag {
+                return false;
+            }
+        }
+        if let Some(target) = &self.id {
+            if normalize_selector_id(target) != normalize_selector_id(subject.id) {
+                return false;
+            }
+        }
+        if !self
+            .classes
+            .iter()
+            .all(|class| subject.classes.contains(class))
+        {
+            return false;
+        }
+        if !self
+            .states
+            .iter()
+            .all(|state| subject.states.contains(state))
+        {
+            return false;
+        }
+        if !self
+            .attributes
+            .iter()
+            .all(|test| attribute_matches(test, subject.attributes))
+        {
+            return false;
+        }
+        self.pseudos.iter().all(|pseudo| match pseudo {
+            EslPseudo::Not(selectors) => {
+                !selectors.iter().any(|selector| selector.matches(context))
+            }
+            EslPseudo::Is(selectors) => selectors.iter().any(|selector| selector.matches(context)),
+        })
+    }
+
+    fn specificity(&self) -> u32 {
+        let mut specificity = 0u32;
+        if self.tag.is_some() {
+            specificity += 1;
+        }
+        if self.id.is_some() {
+            specificity += 100;
+        }
+        specificity += 10 * (self.classes.len() + self.states.len() + self.attributes.len()) as u32;
+        for pseudo in &self.pseudos {
+            let selectors = match pseudo {
+                EslPseudo::Not(selectors) | EslPseudo::Is(selectors) => selectors,
+            };
+            specificity += selectors
+                .iter()
+                .map(|selector| selector.specificity)
+                .max()
+                .unwrap_or(0);
+        }
+        specificity
+    }
+}
+
+/// Complex selector: compounds from the leftmost ancestor to the subject.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EslSelector {
-    pub target_tag: Option<String>,
-    pub target_id: Option<String>,
-    pub required_classes: Vec<String>,
-    pub required_states: Vec<String>,
-    pub required_attributes: Vec<EslAttribute>,
+    pub compounds: Vec<EslCompound>,
+    /// One combinator between each adjacent pair of `compounds`.
+    pub combinators: Vec<EslCombinator>,
     pub specificity: u32,
 }
 
 impl EslSelector {
-    pub fn matches(
+    /// Matches this selector against `context`.
+    ///
+    /// `context.ancestors` is ordered nearest parent first.
+    pub fn matches(&self, context: &EslContext<'_>) -> bool {
+        if self.compounds.is_empty() || self.combinators.len() + 1 != self.compounds.len() {
+            return false;
+        }
+        let Some(subject) = self.compounds.last() else {
+            return false;
+        };
+        if !subject.matches(context) {
+            return false;
+        }
+        if self.compounds.len() == 1 {
+            return true;
+        }
+
+        // Memoise (compound index, first allowed ancestor). A descendant step
+        // needs backtracking because a later `>` may only match a farther
+        // ancestor.
+        let mut memo = vec![vec![None; context.ancestors.len() + 1]; self.compounds.len() - 1];
+        self.matches_ancestors(self.compounds.len() - 2, 0, context, &mut memo)
+    }
+
+    fn matches_ancestors(
         &self,
-        tag: &str,
-        id: &str,
-        classes: &HashSet<String>,
-        states: &HashSet<String>,
-        attributes: &BTreeMap<String, String>,
+        index: usize,
+        start: usize,
+        context: &EslContext<'_>,
+        memo: &mut [Vec<Option<bool>>],
     ) -> bool {
-        if let Some(target) = &self.target_tag {
-            if target != tag {
-                return false;
+        if let Some(result) = memo[index][start] {
+            return result;
+        }
+        let result = match self.combinators[index] {
+            EslCombinator::Child => {
+                start < context.ancestors.len()
+                    && self.compounds[index].matches(&ancestor_context(context, start))
+                    && index
+                        .checked_sub(1)
+                        .is_none_or(|next| self.matches_ancestors(next, start + 1, context, memo))
             }
-        }
-        if let Some(target) = &self.target_id {
-            if normalize_selector_id(target) != normalize_selector_id(id) {
-                return false;
+            EslCombinator::Descendant => {
+                let mut matched = false;
+                for candidate in start..context.ancestors.len() {
+                    if self.compounds[index].matches(&ancestor_context(context, candidate))
+                        && index.checked_sub(1).is_none_or(|next| {
+                            self.matches_ancestors(next, candidate + 1, context, memo)
+                        })
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+                matched
             }
-        }
-        if !self
-            .required_classes
-            .iter()
-            .all(|class| classes.contains(class))
-        {
-            return false;
-        }
-        if !self
-            .required_states
-            .iter()
-            .all(|state| states.contains(state))
-        {
-            return false;
-        }
-        self.required_attributes
-            .iter()
-            .all(|test| attribute_matches(test, attributes))
+        };
+        memo[index][start] = Some(result);
+        result
+    }
+}
+
+fn ancestor_context<'a>(context: &'a EslContext<'a>, index: usize) -> EslContext<'a> {
+    EslContext {
+        subject: context.ancestors[index],
+        ancestors: &context.ancestors[index + 1..],
     }
 }
 
@@ -256,14 +380,66 @@ pub struct EslDomainBlock {
     pub rules: Vec<EslRule>,
 }
 
-/// Selector context used to resolve declarations.
+/// One element in the selector tree.
 #[derive(Clone, Copy, Debug)]
-pub struct EslContext<'a> {
+pub struct EslSubject<'a> {
     pub tag: &'a str,
     pub id: &'a str,
     pub classes: &'a HashSet<String>,
     pub states: &'a HashSet<String>,
     pub attributes: &'a BTreeMap<String, String>,
+}
+
+/// Selector context: the subject plus its ancestors, nearest parent first.
+#[derive(Clone, Copy, Debug)]
+pub struct EslContext<'a> {
+    pub subject: EslSubject<'a>,
+    pub ancestors: &'a [EslSubject<'a>],
+}
+
+impl<'a> EslSubject<'a> {
+    /// Creates a subject from its parts.
+    pub const fn new(
+        tag: &'a str,
+        id: &'a str,
+        classes: &'a HashSet<String>,
+        states: &'a HashSet<String>,
+        attributes: &'a BTreeMap<String, String>,
+    ) -> Self {
+        Self {
+            tag,
+            id,
+            classes,
+            states,
+            attributes,
+        }
+    }
+}
+
+impl<'a> EslContext<'a> {
+    /// Creates a context without ancestors.
+    pub const fn new(subject: EslSubject<'a>) -> Self {
+        Self {
+            subject,
+            ancestors: &[],
+        }
+    }
+
+    /// Creates a context from the subject fields without ancestors.
+    pub const fn from_parts(
+        tag: &'a str,
+        id: &'a str,
+        classes: &'a HashSet<String>,
+        states: &'a HashSet<String>,
+        attributes: &'a BTreeMap<String, String>,
+    ) -> Self {
+        Self::new(EslSubject::new(tag, id, classes, states, attributes))
+    }
+
+    /// Creates a context with ancestors ordered nearest parent first.
+    pub const fn with_ancestors(subject: EslSubject<'a>, ancestors: &'a [EslSubject<'a>]) -> Self {
+        Self { subject, ancestors }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -636,13 +812,7 @@ impl EslStylesheet {
 }
 
 fn selector_matches(selector: &EslSelector, context: &EslContext<'_>) -> bool {
-    selector.matches(
-        context.tag,
-        context.id,
-        context.classes,
-        context.states,
-        context.attributes,
-    )
+    selector.matches(context)
 }
 
 fn evaluated_value(
@@ -1094,109 +1264,256 @@ fn take_number(value: &str) -> Option<ParsedNumber> {
 }
 
 fn parse_selector(raw: &str) -> Result<EslSelector, String> {
-    let mut selector = EslSelector {
-        target_tag: None,
-        target_id: None,
-        required_classes: Vec::new(),
-        required_states: Vec::new(),
-        required_attributes: Vec::new(),
-        specificity: 0,
-    };
-    let mut rest = raw.trim();
-    if rest.is_empty() {
+    let mut parser = SelectorParser::new(raw);
+    parser.skip_whitespace();
+    if parser.at_end() {
         return Err("seletor vazio".to_string());
     }
-    if !rest.starts_with(['.', '#', ':', '[']) {
-        let end = rest.find(['.', '#', ':', '[']).unwrap_or(rest.len());
-        let tag = rest[..end].trim();
-        if tag.is_empty() {
-            return Err("tag vazia".to_string());
-        }
-        selector.target_tag = Some(tag.to_string());
-        selector.specificity += 1;
-        rest = &rest[end..];
-    }
-    while !rest.is_empty() {
-        if let Some(after) = rest.strip_prefix('.') {
-            let end = after.find(['.', '#', ':', '[']).unwrap_or(after.len());
-            let class = &after[..end];
-            if class.is_empty() {
-                return Err("classe vazia".to_string());
-            }
-            selector.required_classes.push(class.to_string());
-            selector.specificity += 10;
-            rest = &after[end..];
-        } else if let Some(after) = rest.strip_prefix('#') {
-            let (id, state, consumed) = parse_id_and_state(after)?;
-            selector.target_id = Some(id);
-            selector.specificity += 100;
-            if let Some(state) = state {
-                selector.required_states.push(state);
-                selector.specificity += 10;
-            }
-            rest = &after[consumed..];
-        } else if let Some(after) = rest.strip_prefix(':') {
-            let end = after.find(['.', '#', ':', '[']).unwrap_or(after.len());
-            let state = &after[..end];
-            if state.is_empty() {
-                return Err("estado vazio".to_string());
-            }
-            selector.required_states.push(state.to_string());
-            selector.specificity += 10;
-            rest = &after[end..];
-        } else if let Some(after) = rest.strip_prefix('[') {
-            let Some(end) = after.find(']') else {
-                return Err("atributo sem ']'".to_string());
-            };
-            let test = &after[..end];
-            selector.required_attributes.push(parse_attribute(test)?);
-            selector.specificity += 10;
-            rest = &after[end + 1..];
-        } else {
-            return Err(format!("seletor inválido: {rest}"));
-        }
+    let selector = parser.parse_complex()?;
+    parser.skip_whitespace();
+    if let Some(character) = parser.peek() {
+        return Err(format!("caractere inesperado no seletor: '{character}'"));
     }
     Ok(selector)
 }
 
-fn parse_id_and_state(after: &str) -> Result<(String, Option<String>, usize), String> {
-    let mut end = 0usize;
-    let bytes = after.as_bytes();
-    while end < bytes.len() {
-        let character = bytes[end] as char;
-        if character == ':' {
-            if bytes.get(end + 1) == Some(&b':') {
-                end += 2;
-                continue;
-            }
-            break;
+struct SelectorParser<'a> {
+    source: &'a str,
+    position: usize,
+}
+
+impl<'a> SelectorParser<'a> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            source: source.trim(),
+            position: 0,
         }
-        if matches!(character, '.' | '#' | '[' | ']' | ' ' | '\t' | '\n') {
-            break;
-        }
-        end += 1;
     }
-    let id = after[..end].replace("::", ":");
-    if id.is_empty() {
-        return Err("id vazio".to_string());
+
+    fn rest(&self) -> &'a str {
+        &self.source[self.position..]
     }
-    if bytes.get(end) == Some(&b':') {
-        let state_start = end + 1;
-        let mut state_end = state_start;
-        while state_end < bytes.len() {
-            let character = bytes[state_end] as char;
-            if matches!(character, '.' | '#' | ':' | '[' | ']' | ' ' | '\t' | '\n') {
+
+    fn peek(&self) -> Option<char> {
+        self.rest().chars().next()
+    }
+
+    fn at_end(&self) -> bool {
+        self.position >= self.source.len()
+    }
+
+    fn skip_whitespace(&mut self) -> bool {
+        let start = self.position;
+        while let Some(character) = self.peek() {
+            if !character.is_whitespace() {
                 break;
             }
-            state_end += 1;
+            self.position += character.len_utf8();
         }
-        let state = &after[state_start..state_end];
-        if state.is_empty() {
-            return Err("estado vazio".to_string());
-        }
-        return Ok((id, Some(state.to_string()), state_end));
+        self.position > start
     }
-    Ok((id, None, end))
+
+    fn eat(&mut self, expected: char) -> bool {
+        if self.peek() == Some(expected) {
+            self.position += expected.len_utf8();
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, expected: char) -> Result<(), String> {
+        self.skip_whitespace();
+        if self.eat(expected) {
+            Ok(())
+        } else {
+            Err(format!("esperado '{expected}' no seletor"))
+        }
+    }
+
+    fn parse_complex(&mut self) -> Result<EslSelector, String> {
+        if matches!(self.peek(), Some('+') | Some('~')) {
+            let character = self.peek().unwrap_or(' ');
+            return Err(format!("combinador não suportado: '{character}'"));
+        }
+        let mut compounds = vec![self.parse_compound()?];
+        let mut combinators = Vec::new();
+        loop {
+            let had_whitespace = self.skip_whitespace();
+            if self.at_end() || matches!(self.peek(), Some(')') | Some(',')) {
+                break;
+            }
+            if matches!(self.peek(), Some('+') | Some('~')) {
+                let character = self.peek().unwrap_or(' ');
+                return Err(format!("combinador não suportado: '{character}'"));
+            }
+            let combinator = if self.eat('>') {
+                EslCombinator::Child
+            } else if had_whitespace {
+                EslCombinator::Descendant
+            } else {
+                let character = self.peek().unwrap_or(' ');
+                return Err(format!("combinador inválido: '{character}'"));
+            };
+            self.skip_whitespace();
+            if self.at_end() || matches!(self.peek(), Some(')') | Some(',')) {
+                return Err("combinador sem seletor".to_string());
+            }
+            combinators.push(combinator);
+            compounds.push(self.parse_compound()?);
+        }
+        let specificity = compounds.iter().map(EslCompound::specificity).sum::<u32>();
+        Ok(EslSelector {
+            compounds,
+            combinators,
+            specificity,
+        })
+    }
+
+    fn parse_compound(&mut self) -> Result<EslCompound, String> {
+        let mut compound = EslCompound {
+            tag: None,
+            id: None,
+            classes: Vec::new(),
+            states: Vec::new(),
+            attributes: Vec::new(),
+            pseudos: Vec::new(),
+        };
+        let mut consumed = false;
+
+        if !matches!(self.peek(), Some('.') | Some('#') | Some(':') | Some('[')) {
+            let tag = self.take_until(&[
+                '.', '#', ':', '[', ']', ' ', '\t', '\n', '\r', ',', '>', '+', '~', ')',
+            ]);
+            if tag.is_empty() {
+                return Err("tag vazia".to_string());
+            }
+            compound.tag = Some(tag.to_string());
+            consumed = true;
+        }
+
+        loop {
+            match self.peek() {
+                Some('.') => {
+                    self.position += 1;
+                    let class = self.take_until(&[
+                        '.', '#', ':', '[', ']', ' ', '\t', '\n', '\r', ',', '>', ')',
+                    ]);
+                    if class.is_empty() {
+                        return Err("classe vazia".to_string());
+                    }
+                    compound.classes.push(class.to_string());
+                    consumed = true;
+                }
+                Some('#') => {
+                    self.position += 1;
+                    let id = self.take_id()?;
+                    compound.id = Some(id);
+                    consumed = true;
+                }
+                Some(':') => {
+                    self.position += 1;
+                    let name = self.take_until(&[
+                        '.', '#', ':', '[', ']', ' ', '\t', '\n', '\r', ',', '>', '(', ')',
+                    ]);
+                    if name.is_empty() {
+                        return Err("estado vazio".to_string());
+                    }
+                    match name {
+                        "not" | "is" => {
+                            self.skip_whitespace();
+                            if !self.eat('(') {
+                                return Err(format!("pseudo-classe :{name} exige '('"));
+                            }
+                            let selectors = self.parse_selector_list()?;
+                            self.expect(')')?;
+                            compound.pseudos.push(if name == "not" {
+                                EslPseudo::Not(selectors)
+                            } else {
+                                EslPseudo::Is(selectors)
+                            });
+                        }
+                        state => compound.states.push(state.to_string()),
+                    }
+                    consumed = true;
+                }
+                Some('[') => {
+                    self.position += 1;
+                    let Some(end) = self.rest().find(']') else {
+                        return Err("atributo sem ']'".to_string());
+                    };
+                    let test = &self.source[self.position..self.position + end];
+                    compound.attributes.push(parse_attribute(test)?);
+                    self.position += end + 1;
+                    consumed = true;
+                }
+                _ => break,
+            }
+        }
+
+        if !consumed {
+            return Err(format!("seletor inválido: {}", self.rest()));
+        }
+        Ok(compound)
+    }
+
+    fn parse_selector_list(&mut self) -> Result<Vec<EslSelector>, String> {
+        let mut selectors = Vec::new();
+        loop {
+            self.skip_whitespace();
+            if self.at_end() || self.peek() == Some(')') {
+                break;
+            }
+            selectors.push(self.parse_complex()?);
+            self.skip_whitespace();
+            if !self.eat(',') {
+                break;
+            }
+            self.skip_whitespace();
+            if self.at_end() || self.peek() == Some(')') {
+                return Err("seletor vazio em pseudo-classe".to_string());
+            }
+        }
+        if selectors.is_empty() {
+            return Err("pseudo-classe exige ao menos um seletor".to_string());
+        }
+        Ok(selectors)
+    }
+
+    fn take_until(&mut self, delimiters: &[char]) -> &'a str {
+        let start = self.position;
+        while let Some(character) = self.peek() {
+            if delimiters.contains(&character) {
+                break;
+            }
+            self.position += character.len_utf8();
+        }
+        &self.source[start..self.position]
+    }
+
+    fn take_id(&mut self) -> Result<String, String> {
+        let start = self.position;
+        while let Some(character) = self.peek() {
+            if character == ':' {
+                if self.rest().starts_with("::") {
+                    self.position += 2;
+                    continue;
+                }
+                break;
+            }
+            if matches!(
+                character,
+                '.' | '#' | '[' | ']' | ' ' | '\t' | '\n' | '\r' | ',' | '>' | ')'
+            ) {
+                break;
+            }
+            self.position += character.len_utf8();
+        }
+        if self.position == start {
+            return Err("id vazio".to_string());
+        }
+        Ok(self.source[start..self.position].to_string())
+    }
 }
 
 fn parse_attribute(raw: &str) -> Result<EslAttribute, String> {

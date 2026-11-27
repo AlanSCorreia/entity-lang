@@ -45,13 +45,7 @@ fn parses_domains_and_resolves_stats_cascade() {
     let sheet = parse_esl(SHEET).expect("ESL válido");
     let (classes, states, attributes) = context();
 
-    let context = EslContext {
-        tag: "entity",
-        id: "core:player",
-        classes: &classes,
-        states: &states,
-        attributes: &attributes,
-    };
+    let context = EslContext::from_parts("entity", "core:player", &classes, &states, &attributes);
     let health = sheet.resolve_number(&context, "health", 1.0);
     assert!((health - 60.0).abs() < 1e-6, "health={health}");
 
@@ -63,13 +57,7 @@ fn parses_domains_and_resolves_stats_cascade() {
 fn resolves_visual_by_specificity() {
     let sheet = parse_esl(SHEET).expect("ESL válido");
     let (classes, states, attributes) = context();
-    let context = EslContext {
-        tag: "entity",
-        id: "core:player",
-        classes: &classes,
-        states: &states,
-        attributes: &attributes,
-    };
+    let context = EslContext::from_parts("entity", "core:player", &classes, &states, &attributes);
     let tint = sheet.resolve_visual(&context, "tint").expect("tint");
     assert_eq!(tint, EslValue::String("#00ff00".to_string()));
 }
@@ -361,19 +349,10 @@ fn resolves_percentage_and_attribute_selectors() {
     let classes = HashSet::new();
     let states = HashSet::new();
     let high = BTreeMap::from([("level".to_string(), "3".to_string())]);
-    let context = EslContext {
-        tag: "entity",
-        id: "core:player",
-        classes: &classes,
-        states: &states,
-        attributes: &high,
-    };
+    let context = EslContext::from_parts("entity", "core:player", &classes, &states, &high);
     assert!((sheet.resolve_number(&context, "chance", 0.0) - 0.25).abs() < 1e-6);
 
     let low = BTreeMap::from([("level".to_string(), "1".to_string())]);
-    let context = EslContext {
-        attributes: &low,
-        ..context
-    };
+    let context = EslContext::from_parts("entity", "core:player", &classes, &states, &low);
     assert!((sheet.resolve_number(&context, "chance", 0.0) - 0.0).abs() < 1e-6);
 }

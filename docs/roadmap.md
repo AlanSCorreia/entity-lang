@@ -77,7 +77,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 
 ## 2.0 — Seletores e aplicação automática (planejada)
 
-- [ ] `EslContext` com `EslSubject` e ancestrais; `:not`, `:is` e combinadores.
+- [x] `EslContext` com `EslSubject` e ancestrais; `:not`, `:is` e combinadores.
 - [ ] `EslBinding` e sistema de aplicação automática no adapter Bevy.
 - [ ] Trait `ComponentBinding` no registry para mapear campos EDL → componentes ECS.
 - [ ] `strict` como padrão, guia de migração e schema v2 estável.

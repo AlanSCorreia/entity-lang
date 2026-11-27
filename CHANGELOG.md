@@ -26,6 +26,11 @@
   esse caminho para `.esl`, inclusive sem `--schema`.
 - Novo golden `esl_v2.esl` cobre `@cascade strict`, `@layer`, custom properties e
   expressões; formatter permanece idempotente.
+- Seletores ganham combinadores descendente/`>` e pseudo-classes `:not`/`:is`
+  com seletores complexos. `EslContext` agora carrega `EslSubject` e ancestrais
+  (quebra de API: atualize construções por literal para `EslContext::from_parts`
+  ou `EslContext::with_ancestors`). `EslSelector` passa a ser uma lista de
+  compostos com combinadores.
 - AST: `EslRule` ganha `layer` e `EslStylesheet` ganha `layers`/`cascade`;
   `EslCascadePolicy` é exportado. Consumidores que constroem essas structs por
   literal precisam preencher os novos campos.

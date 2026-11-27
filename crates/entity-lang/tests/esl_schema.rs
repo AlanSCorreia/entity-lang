@@ -31,13 +31,7 @@ fn context<'a>(
     states: &'a HashSet<String>,
     attributes: &'a BTreeMap<String, String>,
 ) -> EslContext<'a> {
-    EslContext {
-        tag: "entity",
-        id: "core:x",
-        classes,
-        states,
-        attributes,
-    }
+    EslContext::from_parts("entity", "core:x", classes, states, attributes)
 }
 
 fn stylesheet(domain: &str, body: &str) -> EslStylesheet {

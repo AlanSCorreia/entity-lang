@@ -62,7 +62,8 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
   alterar o significado de símbolos em v1, avaliador determinístico com
   detecção de ciclo/profundidade, cascata de custom properties,
   `@layer`/`@cascade strict`, validação tipada contra schema (cor, enum,
-  referência e faixa), autocomplete v2 e golden files.
+  referência e faixa), autocomplete v2, golden files e seletores com
+  ancestrais/combinadores/`:not`/`:is`.
 - Golden files EDL/ESL/EBL e testes de compatibilidade/format/idempotência.
 - Guias de modding e sandbox para conteúdo de terceiros.
 - Crates preparados para publicação (README/LICENSE por crate, metadados e

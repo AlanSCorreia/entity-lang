@@ -188,6 +188,13 @@ entity.actor { tint: "#ffcc00"; }
 - `visual` não aceita `+` nem `*`; o maior seletor vence e empates usam a última declaração.
 - Seletores: `tag`, `.class`, `#id`, `:state`, `[chave]`, `[chave=valor]`, `[chave>=valor]`.
 - IDs qualificados usam `#namespace::id` no seletor.
+- Combinadores: descendente (espaço) e filho (`>`). `+` e `~` são rejeitados.
+- `:not(lista)` e `:is(lista)` aceitam seletores complexos separados por vírgula:
+  `:is` casa se qualquer argumento casar; `:not` casa se nenhum casar.
+- `EslContext` carrega um `EslSubject` e `ancestors` ordenados do pai mais próximo
+  para a raiz. Seletores simples continuam funcionando sem ancestrais.
+- Especificidade: tag `1`, id `100`, classe/estado/atributo `10`; `:not`/`:is`
+  somam a maior especificidade entre os argumentos (como em CSS).
 - Valores: número, número com unidade (`4.5 units/s`), porcentagem, booleano, string e símbolo.
 
 ### Layers e cascata strict (ESL v2)

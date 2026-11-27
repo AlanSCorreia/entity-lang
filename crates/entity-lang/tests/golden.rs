@@ -70,13 +70,7 @@ fn golden_esl_v2_parses_resolves_and_formats_stably() {
     let classes = HashSet::from(["actor".to_string(), "hero".to_string()]);
     let states = HashSet::new();
     let attributes = BTreeMap::new();
-    let context = EslContext {
-        tag: "entity",
-        id: "golden:hero",
-        classes: &classes,
-        states: &states,
-        attributes: &attributes,
-    };
+    let context = EslContext::from_parts("entity", "golden:hero", &classes, &states, &attributes);
     assert!((sheet.resolve_number(&context, "health", 0.0) - 15.0).abs() < 1e-6);
     assert_eq!(
         sheet.resolve_visual(&context, "tint"),
@@ -101,13 +95,7 @@ fn golden_esl_parses_resolves_and_formats_stably() {
     let classes = HashSet::from(["actor".to_string(), "player".to_string()]);
     let states = HashSet::from(["burning".to_string()]);
     let attributes = BTreeMap::new();
-    let context = EslContext {
-        tag: "entity",
-        id: "golden:player",
-        classes: &classes,
-        states: &states,
-        attributes: &attributes,
-    };
+    let context = EslContext::from_parts("entity", "golden:player", &classes, &states, &attributes);
     assert!((sheet.resolve_number(&context, "health", 0.0) - 60.0).abs() < 1e-6);
     assert!((sheet.resolve_number(&context, "speed", 0.0) - 5.5).abs() < 1e-6);
     assert_eq!(
