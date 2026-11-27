@@ -124,6 +124,16 @@ fn schema_completions_include_esl_v2_contexts() {
 }
 
 #[test]
+fn completes_cascade_policies() {
+    let source = "@version 2;\n@cascade ";
+    let labels: Vec<_> = esl_completions(source, source.len(), None)
+        .into_iter()
+        .map(|completion| completion.label)
+        .collect();
+    assert_eq!(labels, ["default", "strict"]);
+}
+
+#[test]
 fn completes_quoted_enum_values_inside_the_quotes() {
     let schema = enum_schema();
     let source = "@version 2;\n@domain visual;\nentity.actor { mode: \"pat";

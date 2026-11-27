@@ -48,7 +48,7 @@ entity { tint: "#fff"; }
     )
     .expect("ESL v2 válido");
 
-    assert_eq!(sheet.cascade, EslCascadePolicy::Default);
+    assert_eq!(sheet.cascade, EslCascadePolicy::Strict);
     assert_eq!(sheet.layers, ["base", "theme"]);
     let layers = sheet
         .rules(EslDomain::Stats)
@@ -191,12 +191,14 @@ entity.hero { tint: "#222"; }
     let loose = parse_esl(
         r#"
 @version 2;
+@cascade default;
 @domain stats;
 entity.actor { health: 10; }
 entity.hero { health: 20; }
 "#,
     )
     .expect("ESL default válido");
+    assert_eq!(loose.cascade, EslCascadePolicy::LastWins);
     assert_eq!(
         loose.resolve_number(&context, "health", 0.0),
         20.0,
@@ -421,16 +423,55 @@ entity { health: 1; }
 }
 
 #[test]
+fn headerless_v2_is_strict_and_can_opt_out() {
+    let strict = parse_esl(
+        r#"
+@domain stats;
+entity.actor { health: 10; }
+entity.hero { health: 20; }
+"#,
+    )
+    .expect("ESL headerless v2");
+    assert_eq!(strict.version, 2);
+    assert_eq!(strict.cascade, EslCascadePolicy::Strict);
+
+    let actor_hero = Fixture::new(&["actor", "hero"]);
+    let context = context(&actor_hero, "entity", "core:x");
+    assert!(matches!(
+        strict.try_resolve_number(&context, "health", 0.0),
+        Err(EslEvalError::AmbiguousCascade { .. })
+    ));
+
+    let loose = parse_esl(
+        r#"
+@cascade default;
+@domain stats;
+entity.actor { health: 10; }
+entity.hero { health: 20; }
+"#,
+    )
+    .expect("ESL headerless last-wins");
+    assert_eq!(loose.cascade, EslCascadePolicy::LastWins);
+    assert_eq!(loose.resolve_number(&context, "health", 0.0), 20.0);
+}
+
+#[test]
 fn rejects_layer_and_cascade_misuse() {
-    let unversioned = parse_esl("@layer base;\n@domain stats;\nentity { health: 1; }\n")
-        .expect_err("@layer exige v2");
+    let unversioned =
+        parse_esl("@version 1;\n@layer base;\n@domain stats;\nentity { health: 1; }\n")
+            .expect_err("@layer exige v2");
     assert!(unversioned.message.contains("@layer exige version=\"2\""));
 
-    let unversioned_cascade =
-        parse_esl("@cascade strict;\n@domain stats;\n").expect_err("@cascade exige v2");
+    let unversioned_cascade = parse_esl("@version 1;\n@cascade strict;\n@domain stats;\n")
+        .expect_err("@cascade strict exige v2");
     assert!(unversioned_cascade
         .message
-        .contains("@cascade exige version=\"2\""));
+        .contains("@cascade strict exige version=\"2\""));
+
+    let v1_default =
+        parse_esl("@version 1;\n@cascade default;\n@domain stats;\nentity { health: 1; }\n")
+            .expect("v1 aceita default como no-op");
+    assert_eq!(v1_default.cascade, EslCascadePolicy::LastWins);
 
     let invalid_name =
         parse_esl("@version 2;\n@layer 1base;\n@domain stats;\n").expect_err("nome inválido");

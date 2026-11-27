@@ -39,6 +39,11 @@
 - `ComponentBinding`/`ComponentBindingRegistry`: mapeamento determinístico de
   campos resolvidos para componentes ECS, aplicado em `EslApplySet` após
   `EslResolveSet`, com revisão para forçar reaplicação.
+- `SCHEMA_VERSION` passa a `2` (default estável). ESL v2 usa `strict` como
+  política de cascata padrão; `@cascade default;` restaura last-wins (aceito
+  também em v1 como no-op). Arquivos headerless que precisam da gramática antiga
+  devem declarar `@version 1;`. `EslCascadePolicy::Default` foi renomeado para
+  `EslCascadePolicy::LastWins`. Guia em `docs/migration-esl-v2.md`.
 - AST: `EslRule` ganha `layer` e `EslStylesheet` ganha `layers`/`cascade`;
   `EslCascadePolicy` é exportado. Consumidores que constroem essas structs por
   literal precisam preencher os novos campos.

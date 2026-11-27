@@ -302,6 +302,7 @@ fn custom_properties_cascade_across_domains() {
     let sheet = parse_esl(
         r#"
 @version 2;
+@cascade default;
 @domain stats;
 entity {
   --token: 1;

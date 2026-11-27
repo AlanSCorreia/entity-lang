@@ -168,7 +168,7 @@ inferidos; a inferência é o fallback do EDL v1.
 ### Domínios
 
 ```css
-@version 1;
+@version 2;
 
 @domain stats;
 
@@ -181,11 +181,13 @@ entity.actor { tint: "#ffcc00"; }
 #core::player { tint: "#00ff00"; }
 ```
 
-- `@version 1;` é opcional; sem cabeçalho, o documento assume a versão atual.
+- `@version 2;` é opcional; sem cabeçalho, o documento assume a versão atual
+  (`2`). Use `@version 1;` para a gramática legada.
 - Regras só podem aparecer depois de um `@domain`.
 - Domínios aceitos: `stats` e `visual`.
 - `stats` resolve números por `(base + soma(adds)) * produto(multiplies)`.
-- `visual` não aceita `+` nem `*`; o maior seletor vence e empates usam a última declaração.
+- `visual` não aceita `+` nem `*`; o maior seletor vence e empates seguem a
+  política de cascata (`strict` por padrão, veja abaixo).
 - Seletores: `tag`, `.class`, `#id`, `:state`, `[chave]`, `[chave=valor]`, `[chave>=valor]`.
 - IDs qualificados usam `#namespace::id` no seletor.
 - Combinadores: descendente (espaço) e filho (`>`). `+` e `~` são rejeitados.
@@ -199,11 +201,12 @@ entity.actor { tint: "#ffcc00"; }
 
 ### Layers e cascata strict (ESL v2)
 
-`@version 2;` também habilita layers e a política estrita de cascata:
+A versão 2 é o default e habilita layers e `strict`. Para voltar ao
+last-wins use `@cascade default;`:
 
 ```css
 @version 2;
-@cascade strict;
+@cascade default;
 
 @layer base;
 @domain stats;
@@ -218,16 +221,18 @@ entity.actor { health: 140; }
   persiste entre `@domain` até outro `@layer`.
 - A ordem das layers é a ordem de primeira declaração. Layers posteriores têm
   prioridade maior; regras sem layer têm prioridade máxima (como em CSS).
-- A prioridade efetiva é `(layer, especificidade)`. Em empate, a política
-  default usa a última declaração; `@cascade strict;` transforma o empate em
-  `EslEvalError::AmbiguousCascade` nas APIs `try_*`. Duplicatas idênticas também
-  contam como ambiguidade; só modificadores `+`/`*` ficam fora da contagem.
+- A prioridade efetiva é `(layer, especificidade)`. Em empate, o default v2 é
+  `@cascade strict`: o empate vira `EslEvalError::AmbiguousCascade` nas APIs
+  `try_*`. `@cascade default;` restaura last-wins; v1 sempre usa last-wins.
+  Duplicatas idênticas também contam como ambiguidade em strict; só
+  modificadores `+`/`*` ficam fora da contagem.
 - Modificadores `+`/`*` de `stats` continuam acumulando entre regras
   correspondentes, independentemente da layer.
-- `@layer` e `@cascade` exigem `@version 2`. `@cascade` deve vir antes da
-  primeira regra (pode aparecer depois de `@domain` sem regras). Nomes de layer
-  usam letras, dígitos, `_` e `-` (sem começar com dígito) e uma diretiva declara
-  uma layer por vez.
+- `@layer` exige `@version 2`. `@cascade strict` também exige v2; em v1,
+  `@cascade default;` é aceito como no-op (v1 já usa last-wins). `@cascade` deve
+  vir antes da primeira regra (pode aparecer depois de `@domain` sem regras).
+  Nomes de layer usam letras, dígitos, `_` e `-` (sem começar com dígito) e uma
+  diretiva declara uma layer por vez.
 - `custom_properties` é a visão infalível e ignora ambiguidades strict; use
   `try_custom_properties` para observá-las. `try_resolve_number`/
   `try_resolve_visual` também falham em strict quando qualquer custom property
@@ -236,8 +241,8 @@ entity.actor { health: 140; }
 
 ### Expressões (ESL v2)
 
-`@version 2;` habilita expressões opt-in. Em v1 (e sem cabeçalho), o mesmo
-texto continua sendo um símbolo:
+Expressões são o default da versão 2. Com `@version 1;`, o mesmo texto continua
+sendo um símbolo:
 
 ```css
 @version 2;
@@ -269,14 +274,14 @@ entity.actor {
 - Unidades compostas com `/` (ex.: `units/s`) são preservadas; um `/` seguido de
   dígito é divisão (`10px/2`). Notação científica não é reconhecida: `1e3` é
   lido como `1` com unidade `e3`.
-- Em v1, `calc(...)`, `clamp(...)` e `var(...)` permanecem `EslValue::Symbol`;
-  não há mudança de comportamento para arquivos existentes.
+- Em `@version 1;` explícito, `calc(...)`, `clamp(...)` e `var(...)` permanecem
+  `EslValue::Symbol`; arquivos v1 continuam com o comportamento antigo.
 - No AST, as expressões são `EslValue::Expression(EslExpression)`, com
   `EslExpression::{Number, Percentage, Unit, Var, Calc, Clamp, Binary, Unary}`.
 - Declarações de custom property (`--accent: ...;`) são propriedades comuns do
   ponto de vista sintático; a cascata e a avaliação de `var()` estão descritas
-  abaixo. `validate_esl_against` ainda rejeita expressões até a etapa de valores
-  tipados e ignora declarações `--nome`, que não são campos de schema.
+  abaixo. `validate_esl_against` avalia expressões constantes e
+  `validate_esl_against_context` resolve custom properties antes de validar.
 
 ### Avaliação (ESL v2)
 
@@ -324,8 +329,9 @@ entity { --accent: "#ffcc00"; }
 
 - Custom properties **não são escopadas por domínio**: declarações de `stats` e
   `visual` participam da mesma cascata.
-- Vence a maior especificidade do seletor; em empate, a última declaração na
-  ordem do documento vence.
+- Vence a maior especificidade do seletor; em empate, a política de cascata
+  decide: `strict` (default v2) reporta ambiguidade; last-wins usa a última
+  declaração na ordem do documento.
 - `custom_properties` retorna um `BTreeMap<String, EslValue>` determinístico com
   os valores crus (expressões incluídas); `var()` é resolvido sob demanda pelo
   avaliador, com detecção de ciclo e profundidade.

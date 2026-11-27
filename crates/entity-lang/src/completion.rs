@@ -282,7 +282,7 @@ fn esl_cascade_completion(source: &str, offset: usize) -> Option<Vec<SchemaCompl
     }
     let end = value_end(source, offset);
     Some(completion_items(
-        ["strict"]
+        ["strict", "default"]
             .into_iter()
             .filter(|value| value.starts_with(prefix))
             .map(str::to_string)

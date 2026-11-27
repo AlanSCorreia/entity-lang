@@ -41,7 +41,7 @@ fn catalog_validates_namespaces_and_values() {
 
 #[test]
 fn schema_version_is_exposed() {
-    assert_eq!(entity_lang::SCHEMA_VERSION, 1);
+    assert_eq!(entity_lang::SCHEMA_VERSION, 2);
 }
 
 #[test]

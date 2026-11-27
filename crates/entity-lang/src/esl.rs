@@ -25,9 +25,9 @@ static EMPTY_ATTRIBUTES: LazyLock<BTreeMap<String, String>> = LazyLock::new(BTre
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum EslCascadePolicy {
     /// Last declaration wins on equal layer/specificity priority.
-    #[default]
-    Default,
+    LastWins,
     /// Equal-priority declarations for the same property are ambiguous.
+    #[default]
     Strict,
 }
 
@@ -483,7 +483,7 @@ impl Default for EslStylesheet {
             version: crate::version::SCHEMA_VERSION,
             blocks: Vec::new(),
             layers: Vec::new(),
-            cascade: EslCascadePolicy::Default,
+            cascade: EslCascadePolicy::Strict,
         }
     }
 }
@@ -1615,7 +1615,7 @@ impl<'a> Parser<'a> {
         let mut blocks: Vec<EslDomainBlock> = Vec::new();
         let mut layers: Vec<String> = Vec::new();
         let mut current_layer: Option<String> = None;
-        let mut cascade = EslCascadePolicy::Default;
+        let mut cascade: Option<EslCascadePolicy> = None;
         let mut cascade_seen = false;
         loop {
             self.skip_whitespace();
@@ -1688,17 +1688,6 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 if word == "cascade" {
-                    let rule_version = version.unwrap_or(crate::version::SCHEMA_VERSION);
-                    if rule_version < crate::version::ESL_LAYER_VERSION {
-                        return Err(self.error(
-                            start,
-                            word_end,
-                            format!(
-                                "@cascade exige version=\"{}\"",
-                                crate::version::ESL_LAYER_VERSION
-                            ),
-                        ));
-                    }
                     if cascade_seen {
                         return Err(self.error(start, word_end, "@cascade duplicado"));
                     }
@@ -1711,18 +1700,37 @@ impl<'a> Parser<'a> {
                     }
                     self.skip_whitespace();
                     let (policy, policy_end) = take_word(self.source, self.position);
-                    if policy != "strict" {
+                    let policy = match policy {
+                        "strict" => EslCascadePolicy::Strict,
+                        "default" | "last-wins" => EslCascadePolicy::LastWins,
+                        other => {
+                            return Err(self.error(
+                                self.position,
+                                policy_end,
+                                format!(
+                                    "política de cascata desconhecida: '{other}' (use strict ou default)"
+                                ),
+                            ));
+                        }
+                    };
+                    let rule_version = version.unwrap_or(crate::version::SCHEMA_VERSION);
+                    if policy == EslCascadePolicy::Strict
+                        && rule_version < crate::version::ESL_LAYER_VERSION
+                    {
                         return Err(self.error(
-                            self.position,
+                            start,
                             policy_end,
-                            format!("política de cascata desconhecida: '{policy}' (use strict)"),
+                            format!(
+                                "@cascade strict exige version=\"{}\"",
+                                crate::version::ESL_LAYER_VERSION
+                            ),
                         ));
                     }
                     self.position = policy_end;
                     self.skip_whitespace();
                     self.expect_char(';', start)?;
                     cascade_seen = true;
-                    cascade = EslCascadePolicy::Strict;
+                    cascade = Some(policy);
                     continue;
                 }
                 if word != "domain" {
@@ -1761,8 +1769,14 @@ impl<'a> Parser<'a> {
                 block.rules.push(rule);
             }
         }
+        let version = version.unwrap_or(crate::version::SCHEMA_VERSION);
+        let cascade = cascade.unwrap_or(if version >= 2 {
+            EslCascadePolicy::Strict
+        } else {
+            EslCascadePolicy::LastWins
+        });
         Ok(EslStylesheet {
-            version: version.unwrap_or(crate::version::SCHEMA_VERSION),
+            version,
             blocks,
             layers,
             cascade,

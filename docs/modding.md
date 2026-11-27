@@ -197,13 +197,15 @@ usa `BehaviorPlugin`, `BehaviorBridge`, `BehaviorEffectPlugin` e, opcionalmente,
 
 ## Compatibilidade
 
-- `SCHEMA_VERSION` (default de arquivos sem cabeçalho) é `1`; a faixa aceita é
+- `SCHEMA_VERSION` (default de arquivos sem cabeçalho) é `2`; a faixa aceita é
   `1..=2`.
 - EDL exige cabeçalho; `<schema>` exige `version="2"`. ESL/EBL aceitam ausência
-  de cabeçalho como versão 1.
+  de cabeçalho como versão 2; use `@version 1;`/`version 1;` para o contrato
+  legado.
 - Versões fora de `SUPPORTED_SCHEMA_VERSIONS` são rejeitadas com `Diagnostic` e
   span.
-- A política completa está em [`versioning.md`](versioning.md).
+- A política completa está em [`versioning.md`](versioning.md) e o guia de
+  migração em [`migration-esl-v2.md`](migration-esl-v2.md).
 - Fixtures canônicas e atualização de goldens estão em
   [`golden-tests.md`](golden-tests.md).
 

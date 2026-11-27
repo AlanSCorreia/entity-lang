@@ -19,7 +19,7 @@ const EBL_GOLDEN: &str = include_str!("golden/bandit.ebl.golden");
 #[test]
 fn golden_edl_parses_and_formats_stably() {
     let document = parse_edl(EDL).expect("EDL golden");
-    assert_eq!(document.version, SCHEMA_VERSION);
+    assert_eq!(document.version, 1);
     assert_eq!(document.namespace, "golden");
     assert_eq!(document.entities().count(), 3);
     let player = document.entity("player").expect("player");
@@ -88,7 +88,7 @@ fn golden_esl_v2_parses_resolves_and_formats_stably() {
 #[test]
 fn golden_esl_parses_resolves_and_formats_stably() {
     let sheet = parse_esl(ESL).expect("ESL golden");
-    assert_eq!(sheet.version, SCHEMA_VERSION);
+    assert_eq!(sheet.version, 1);
     assert_eq!(sheet.rules(EslDomain::Stats).count(), 3);
     assert_eq!(sheet.rules(EslDomain::Visual).count(), 2);
 
@@ -111,7 +111,7 @@ fn golden_esl_parses_resolves_and_formats_stably() {
 #[test]
 fn golden_ebl_parses_validates_and_formats_stably() {
     let module = parse_ebl(EBL).expect("EBL golden");
-    assert_eq!(module.version, SCHEMA_VERSION);
+    assert_eq!(module.version, 1);
     assert_eq!(module.states.len(), 3);
     assert_eq!(module.handlers.len(), 2);
     assert_eq!(module.memories[0].fields.len(), 2);

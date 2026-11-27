@@ -75,12 +75,12 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 - [x] Valores tipados (`color`, enum, referência, range) contra o schema.
 - [x] Formatter, autocomplete e golden files para a sintaxe v2.
 
-## 2.0 — Seletores e aplicação automática (planejada)
+## 2.0 — Seletores e aplicação automática (concluída)
 
 - [x] `EslContext` com `EslSubject` e ancestrais; `:not`, `:is` e combinadores.
 - [x] `EslBinding` e sistema de aplicação automática no adapter Bevy.
 - [x] Trait `ComponentBinding` no registry para mapear campos EDL → componentes ECS.
-- [ ] `strict` como padrão, guia de migração e schema v2 estável.
+- [x] `strict` como padrão, guia de migração e schema v2 estável.
 
 ## Fora de escopo
 

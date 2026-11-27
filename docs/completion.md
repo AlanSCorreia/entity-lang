@@ -68,8 +68,8 @@ assert_eq!(items[0].label, "--accent");
 - Dentro de `var(--...)`, sugere custom properties declaradas no próprio source
   (`--nome:`), em ordem determinística; nomes dentro de strings/comentários são
   ignorados. Prefixos `var(`, `var(-` e `var(--` funcionam.
-- Depois de `@cascade `, sugere `strict`, apenas antes de regras (posição aceita
-  pelo parser).
+- Depois de `@cascade `, sugere `strict` e `default` (last-wins), apenas antes
+  de regras (posição aceita pelo parser).
 - Depois de `propriedade:` com schema, sugere valores de campos `enum`, com ou
   sem aspas; o range de substituição preserva as aspas existentes. Enums não são
   oferecidos em `stats`, que só aceita números.

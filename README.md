@@ -39,7 +39,7 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
   (engine + CLI `entity-lang-complete`).
 - Trace opcional por módulo/handler (`TickConfig::trace`, `TickReport::trace`).
 - Perfil de custo por handler (`Instance::enable_profiling`, `CostProfile`).
-- Schema versionado (`SCHEMA_VERSION = 1`, faixa pública
+- Schema versionado (`SCHEMA_VERSION = 2`, faixa pública
   `MIN_SCHEMA_VERSION..=MAX_SCHEMA_VERSION`) com `version` no EBL, `@version`
   no ESL e política de depreciação documentada.
 - EDL v2 opcional com bloco `<schema>` (`<component>`/`<field>`), exposto em

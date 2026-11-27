@@ -39,7 +39,7 @@ fn requires_explicit_version_and_rejects_duplicates() {
 
     let document =
         parse_edl("<edl version=\"1\" namespace=\"core\"><body /></edl>").expect("EDL versionado");
-    assert_eq!(document.version, entity_lang::SCHEMA_VERSION);
+    assert_eq!(document.version, 1);
 
     let unsupported = "<edl version=\"3\" namespace=\"core\"><body /></edl>";
     let error = parse_edl(unsupported).expect_err("EDL v3 deve falhar");

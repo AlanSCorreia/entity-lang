@@ -11,10 +11,10 @@ pub const MAX_SCHEMA_VERSION: u32 = 2;
 
 /// Default schema version assumed when a document omits its header.
 ///
-/// Version `1` remains the default contract so headerless ESL/EBL files keep
-/// their previous meaning. Version `2` is opt-in through an explicit header and
-/// currently enables the EDL `<schema>` block.
-pub const SCHEMA_VERSION: u32 = 1;
+/// Version `2` is the stable contract: EDL gains the `<schema>` block and ESL
+/// gains expressions, layers and strict cascade. Explicit `@version 1;` (or
+/// `version 1;` in EBL) keeps the legacy grammar for existing content.
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// Inclusive range of schema versions accepted by this build.
 pub const SUPPORTED_SCHEMA_VERSIONS: RangeInclusive<u32> = MIN_SCHEMA_VERSION..=MAX_SCHEMA_VERSION;

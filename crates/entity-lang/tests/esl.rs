@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
 use entity_lang::{
-    parse_esl, EslBinaryOp, EslContext, EslDomain, EslExpression, EslUnaryOp, EslValue,
+    parse_esl, EslBinaryOp, EslCascadePolicy, EslContext, EslDomain, EslExpression, EslUnaryOp,
+    EslValue,
 };
 
 const SHEET: &str = r##"
@@ -66,10 +67,17 @@ fn resolves_visual_by_specificity() {
 fn version_header_defaults_and_is_validated() {
     let default = parse_esl("@domain stats;\nentity { health: 1; }\n").expect("ESL");
     assert_eq!(default.version, entity_lang::SCHEMA_VERSION);
+    assert_eq!(default.cascade, EslCascadePolicy::Strict);
 
     let versioned =
         parse_esl("@version 1;\n@domain stats;\nentity { health: 1; }\n").expect("ESL versionado");
-    assert_eq!(versioned.version, entity_lang::SCHEMA_VERSION);
+    assert_eq!(versioned.version, 1);
+    assert_eq!(versioned.cascade, EslCascadePolicy::LastWins);
+
+    let opt_out =
+        parse_esl("@version 2;\n@cascade default;\n@domain stats;\nentity { health: 1; }\n")
+            .expect("ESL v2 last-wins");
+    assert_eq!(opt_out.cascade, EslCascadePolicy::LastWins);
 
     let error = parse_esl("@version 3;\n@domain stats;").expect_err("ESL v3 deve falhar");
     assert!(error.message.contains("não suportada: 3"));
@@ -110,10 +118,10 @@ fn domain_blocks_are_preserved() {
 }
 
 #[test]
-fn v1_keeps_function_like_values_as_symbols() {
+fn version_gates_function_like_values() {
     let headerless =
         parse_esl("@domain visual;\nentity { a: calc(1+2); b: clamp(1,2,3); c: var(--x); }\n")
-            .expect("ESL sem header usa v1");
+            .expect("ESL sem header usa v2");
     assert_eq!(headerless.version, entity_lang::SCHEMA_VERSION);
     let values = headerless
         .rules(EslDomain::Visual)
@@ -123,9 +131,9 @@ fn v1_keeps_function_like_values_as_symbols() {
         .iter()
         .map(|declaration| declaration.value.clone())
         .collect::<Vec<_>>();
-    assert_eq!(values[0], EslValue::Symbol("calc(1+2)".to_string()));
-    assert_eq!(values[1], EslValue::Symbol("clamp(1,2,3)".to_string()));
-    assert_eq!(values[2], EslValue::Symbol("var(--x)".to_string()));
+    assert!(matches!(values[0], EslValue::Expression(_)));
+    assert!(matches!(values[1], EslValue::Expression(_)));
+    assert!(matches!(values[2], EslValue::Expression(_)));
 
     let versioned =
         parse_esl("@version 1;\n@domain visual;\nentity { scale: calc(1+2); }\n").expect("ESL v1");
@@ -139,7 +147,7 @@ fn v1_keeps_function_like_values_as_symbols() {
         EslValue::Symbol(_)
     ));
     assert!(
-        parse_esl("@domain visual;\nentity { scale: calc(1 + 2); }\n").is_err(),
+        parse_esl("@version 1;\n@domain visual;\nentity { scale: calc(1 + 2); }\n").is_err(),
         "v1 não valida expressões com espaços"
     );
 }
