@@ -229,6 +229,34 @@ entity.actor {
   são etapas seguintes do roadmap. Por isso `validate_esl_against` rejeita
   expressões por enquanto com um diagnóstico explícito.
 
+### Avaliação (ESL v2)
+
+`EslEvaluator::new(&variables)` avalia uma `EslExpression` sobre um
+`BTreeMap<String, EslValue>` de custom properties. `variables` pode conter
+valores concretos ou outras expressões; o avaliador:
+
+- Resolve `var()` com detecção de ciclo (`EslEvalError::Cycle` carrega a cadeia,
+  ex.: `--a -> --b -> --a`).
+- Limita a profundidade do caminho atual a `ESL_DEFAULT_MAX_DEPTH` (64) por
+  padrão; `with_max_depth(n)` substitui o limite e `DepthExceeded` reporta o
+  valor configurado.
+- Avalia na ordem da árvore, sem `HashMap`, RNG ou relógio.
+- Soma/subtrai apenas tipos iguais: número com número, porcentagem com
+  porcentagem e unidade com a mesma unidade.
+- Multiplica/divide por número preservando a unidade; unidade dividida pela
+  mesma unidade vira número. Multiplicar duas unidades ou duas porcentagens é
+  erro.
+- `clamp(min, valor, max)` exige os três argumentos do mesmo tipo/unidade e
+  segue CSS: `max(min, min(valor, max))`. Se `min > max`, o limite inferior
+  vence; zeros negativos são normalizados para `0.0`.
+- Retorna `DivisionByZero`, `NonFinite` e `NotNumeric`/`IncompatibleOperands`
+  para operandos inválidos.
+- Pode devolver valores não numéricos quando `var()` aponta para string, bool
+  ou símbolo; operações aritméticas com esses valores falham.
+
+A escolha de qual declaração de custom property vence para um sujeito (cascata)
+é a etapa seguinte; o host monta o mapa e o avaliador apenas o consulta.
+
 ### Validação contra schema
 
 `validate_esl_against(stylesheet, schema)` valida as declarações contra um

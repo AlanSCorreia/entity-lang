@@ -13,6 +13,7 @@ pub mod ebl;
 pub mod edl;
 pub mod error;
 pub mod esl;
+pub mod esl_eval;
 pub mod format;
 pub mod interner;
 pub mod runtime;
@@ -34,6 +35,7 @@ pub use esl::{
     parse_esl, validate_esl, validate_esl_against, EslBinaryOp, EslContext, EslDomain,
     EslExpression, EslStylesheet, EslUnaryOp, EslValue,
 };
+pub use esl_eval::{EslEvalError, EslEvaluator, EslOperation, ESL_DEFAULT_MAX_DEPTH};
 pub use format::{format_ebl, format_edl, format_esl, format_source, Language};
 pub use interner::{SymbolId, SymbolInterner};
 pub use runtime::{
