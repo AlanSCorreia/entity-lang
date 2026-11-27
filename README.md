@@ -63,8 +63,9 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
   detecção de ciclo/profundidade, cascata de custom properties,
   `@layer`/`@cascade strict`, validação tipada contra schema (cor, enum,
   referência e faixa), autocomplete v2, golden files, seletores com
-  ancestrais/combinadores/`:not`/`:is` e aplicação automática no adapter Bevy
-  via `EslBinding`/`EslResolved`.
+  ancestrais/combinadores/`:not`/`:is`, aplicação automática no adapter Bevy
+  (`EslBinding`/`EslResolved`) e mapeamento para componentes ECS
+  (`ComponentBinding`).
 - Golden files EDL/ESL/EBL e testes de compatibilidade/format/idempotência.
 - Guias de modding e sandbox para conteúdo de terceiros.
 - Crates preparados para publicação (README/LICENSE por crate, metadados e

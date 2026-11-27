@@ -35,8 +35,10 @@
   por entidade, usando `ChildOf` como ancestrais (gaps para entidades sem
   binding), recalculando em mudanças de binding/asset/hierarquia e limpando o
   resultado quando binding/asset somem. `EslResolveSet` permite ordenar sistemas
-  que leem o resultado. O mapeamento para componentes ECS chega na etapa
-  `ComponentBinding`.
+  que leem o resultado.
+- `ComponentBinding`/`ComponentBindingRegistry`: mapeamento determinístico de
+  campos resolvidos para componentes ECS, aplicado em `EslApplySet` após
+  `EslResolveSet`, com revisão para forçar reaplicação.
 - AST: `EslRule` ganha `layer` e `EslStylesheet` ganha `layers`/`cascade`;
   `EslCascadePolicy` é exportado. Consumidores que constroem essas structs por
   literal precisam preencher os novos campos.

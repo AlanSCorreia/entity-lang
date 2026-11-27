@@ -59,11 +59,15 @@ impl Plugin for EntityLanguagePlugin {
             .register_asset_loader(crate::EblLoader)
             .init_resource::<EntityLanguageRegistry>()
             .init_resource::<EntityLanguageStatus>()
+            .init_resource::<crate::ComponentBindingRegistry>()
             .add_systems(
                 Update,
                 (
                     poll_language_assets,
                     crate::esl::resolve_esl_bindings.in_set(crate::EslResolveSet),
+                    crate::component_binding::apply_component_bindings
+                        .in_set(crate::EslApplySet)
+                        .after(crate::EslResolveSet),
                 )
                     .chain(),
             );

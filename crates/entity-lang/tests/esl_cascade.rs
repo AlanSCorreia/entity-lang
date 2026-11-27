@@ -279,6 +279,25 @@ entity { --boost: +2; health: calc(var(--boost)); }
 }
 
 #[test]
+fn rejects_non_finite_number_resolution() {
+    let sheet = parse_esl(
+        r#"
+@version 2;
+@domain stats;
+entity { health: 1; health: *1000000000000000000000000000000000000000; }
+"#,
+    )
+    .expect("ESL válido");
+    let bare = Fixture::new(&[]);
+    let context = context(&bare, "entity", "core:x");
+    assert_eq!(
+        sheet.try_resolve_number(&context, "health", 0.0),
+        Err(EslEvalError::NonFinite)
+    );
+    assert_eq!(sheet.resolve_number(&context, "health", 7.0), 7.0);
+}
+
+#[test]
 fn custom_properties_cascade_across_domains() {
     let sheet = parse_esl(
         r#"

@@ -741,7 +741,12 @@ impl EslStylesheet {
             index = group_end;
         }
 
-        Ok((base + additive_sum) * multiplier)
+        let result = (base + additive_sum) * multiplier;
+        if result.is_finite() {
+            Ok(result)
+        } else {
+            Err(EslEvalError::NonFinite)
+        }
     }
 
     /// Resolves the highest-specificity visual value. Ties use declaration order.

@@ -201,8 +201,59 @@ fn read_style(query: Query<&EslResolved>) {
   carregado. Eventos de asset são observados no update seguinte.
 - `Commands` são diferidos: sistemas de jogo devem rodar depois de
   `EslResolveSet` (ou ler no frame seguinte) para observar `EslResolved`.
-- O mapeamento de valores resolvidos para componentes ECS do jogo é a camada
-  `ComponentBinding` (etapa seguinte); por enquanto o jogo lê `EslResolved`.
+- O mapeamento de valores resolvidos para componentes ECS do jogo é feito por
+  `ComponentBinding`/`ComponentBindingRegistry` (abaixo).
+
+## Mapeamento para componentes ECS (`ComponentBinding`)
+
+`ComponentBinding` escreve um campo resolvido no componente do jogo. O registry
+mapeia nomes de campo (os mesmos usados no EDL/schema e no ESL) para bindings:
+
+```rust
+use bevy::prelude::*;
+use entity_lang::EslValue;
+use entity_lang_bevy::{
+    ComponentBinding, ComponentBindingRegistry, EslApplySet, EslResolved,
+};
+
+#[derive(Component)]
+struct Speed(f32);
+
+struct SpeedBinding;
+
+impl ComponentBinding for SpeedBinding {
+    fn apply_stat(&mut self, world: &mut World, entity: Entity, value: f32) {
+        world.entity_mut(entity).insert(Speed(value));
+    }
+
+    fn apply_visual(&mut self, world: &mut World, entity: Entity, value: &EslValue) {
+        // Implemente apenas o domínio que o componente usa.
+        let _ = (world, entity, value);
+    }
+}
+
+fn register(mut registry: ResMut<ComponentBindingRegistry>) {
+    registry.register("speed", SpeedBinding);
+}
+```
+
+- O sistema aplica em `Update`, no `EslApplySet`, depois de `EslResolveSet`.
+  Sistemas que leem os componentes resultantes devem rodar depois de
+  `EslApplySet`.
+- `apply_stat` recebe o `f32` resolvido de `stats`; `apply_visual` recebe o
+  `EslValue` vencedor de `visual`. Se o mesmo campo tiver os dois, stats são
+  aplicados antes do visual.
+- Campos sem valor resolvido não são aplicados, mas valores aplicados
+  anteriormente **não são revertidos** quando um seletor deixa de casar; o jogo
+  deve resetar o componente explicitamente se precisar.
+- Registrar/substituir/remover binding incrementa a revisão e força reaplicação;
+  `invalidate()` faz o mesmo após mudanças internas via interior mutability.
+  Remover um binding **não** reverte componentes já escritos.
+- Durante `apply_stat`/`apply_visual` o `ComponentBindingRegistry` fica
+  temporariamente removido do `World`; o binding deve guardar o estado de que
+  precisa. Despachar a entidade corrente interrompe os campos restantes dela.
+- O registry é determinístico (`BTreeMap`) e expõe `contains`, `remove`, `names`,
+  `len`, `is_empty`, `revision` e `invalidate`.
 
 ## Runtime de comportamento (0.3)
 
