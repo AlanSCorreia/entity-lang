@@ -45,7 +45,7 @@
 - [x] Documentação de modding e sandbox.
 - [x] Publicação dos crates (`entity-lang` e `entity-lang-bevy` 0.1.0 no crates.io).
 
-## 1.1 — Contrato compartilhado EDL↔ESL (planejada)
+## 1.1 — Contrato compartilhado EDL↔ESL (concluída)
 
 Decisões fixadas: schema no bloco `<schema>` da raiz, `EdlDocument.schema`
 público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
@@ -58,7 +58,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 - [x] Formatter e autocomplete cientes do schema; golden files v2.
 - [x] Documentar o schema em `docs/language-spec.md` e `docs/bevy-integration.md`.
 
-## 1.2 — Composição EDL (planejada)
+## 1.2 — Composição EDL (em andamento)
 
 - [x] `extends`/prefabs com merge determinístico e detecção de ciclo.
 - [x] `<include src>` com `IncludeResolver` injetado (core sem filesystem).
