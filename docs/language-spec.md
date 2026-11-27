@@ -66,6 +66,31 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
   determinística (`BTreeMap`).
 - `extends` e `prefab` são atributos reservados e funcionam em v1 e v2.
 
+### Includes
+
+```xml
+<edl version="1" namespace="core">
+  <include src="base.edl" />
+  <body>
+    <entity id="player" extends="base::guard" />
+  </body>
+</edl>
+```
+
+- `<include src="...">` é um nó da raiz, sem filhos; `src` é obrigatório.
+- O core não acessa filesystem: a resolução é injetada via `IncludeResolver`
+  com `parse_edl_with_includes` ou `EdlDocument::resolve_includes`.
+- Conteúdo incluído vem antes do local: entidades, `meta` e `requires`
+  (deduplicados). Definições locais de schema sobrescrevem as incluídas.
+- Cada `src` é expandido uma vez; includes em diamante não duplicam entidades.
+- Includes aninhados são resolvidos recursivamente; ciclos retornam
+  `Diagnostic` com span.
+- O documento incluído deve usar a mesma versão do documento que o inclui.
+- `parse_edl` preserva os includes em `EdlDocument.includes` sem expandi-los;
+  use a variante com resolver para composição e validação completa.
+- `extends` relativo dentro de um arquivo incluído usa o namespace desse
+  arquivo; referências entre arquivos funcionam após a expansão.
+
 ### Schema explícito (v2)
 
 ```xml

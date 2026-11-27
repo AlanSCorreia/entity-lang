@@ -196,6 +196,7 @@ fn manual_document(entities: Vec<EdlEntity>) -> EdlDocument {
         requires: Vec::new(),
         entities,
         schema: None,
+        includes: Vec::new(),
     }
 }
 

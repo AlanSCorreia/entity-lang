@@ -36,6 +36,63 @@ pub struct EdlComponent {
     pub span: Span,
 }
 
+/// A root-level `<include src="...">` reference.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdlInclude {
+    pub src: String,
+    pub span: Span,
+}
+
+/// Error returned by an [`IncludeResolver`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IncludeError {
+    /// The resolver could not find the requested source.
+    NotFound { src: String },
+    /// The resolver failed for another reason.
+    Failed { src: String, message: String },
+}
+
+impl IncludeError {
+    /// Creates a `NotFound` error.
+    pub fn not_found(src: impl Into<String>) -> Self {
+        Self::NotFound { src: src.into() }
+    }
+
+    /// Creates a `Failed` error with a custom message.
+    pub fn failed(src: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::Failed {
+            src: src.into(),
+            message: message.into(),
+        }
+    }
+}
+
+impl std::fmt::Display for IncludeError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotFound { src } => write!(formatter, "include não encontrado: '{src}'"),
+            Self::Failed { src, message } => {
+                write!(formatter, "falha ao resolver include '{src}': {message}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for IncludeError {}
+
+/// Resolves `<include src="...">` sources without touching the filesystem.
+///
+/// The core only passes the `src` string; implementations decide how to load it
+/// (embedded map, asset server, virtual filesystem, ...).
+pub trait IncludeResolver {
+    /// Resolves `src` to EDL source text.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`IncludeError`] when the source is missing or cannot be read.
+    fn resolve(&mut self, src: &str) -> Result<String, IncludeError>;
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EdlEntity {
     pub id: String,
@@ -60,6 +117,8 @@ pub struct EdlDocument {
     pub entities: Vec<EdlEntity>,
     /// Explicit component schema from the optional `<schema>` block (EDL v2).
     pub schema: Option<SchemaCatalog>,
+    /// Root-level includes not expanded yet.
+    pub includes: Vec<EdlInclude>,
 }
 
 impl EdlDocument {
@@ -127,6 +186,32 @@ impl EdlDocument {
 
         Ok(Self { entities, ..self })
     }
+
+    /// Expands every root-level `<include>` using `resolver`.
+    ///
+    /// Included entities/meta/requires come first; local declarations follow.
+    /// Each `src` is expanded once, so diamond includes do not duplicate
+    /// entities. Schema components merge with local definitions taking
+    /// precedence over included ones. Included documents must use the same
+    /// schema version. Nested includes are resolved recursively and cycles are
+    /// rejected.
+    ///
+    /// This method only expands includes. Call [`Self::resolve_extends`] and
+    /// validate the result (or use [`parse_edl_with_includes`]) for the full
+    /// composition pipeline.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`Diagnostic`] for resolver failures, version mismatches,
+    /// duplicate entity ids or include cycles.
+    pub fn resolve_includes<R: IncludeResolver>(
+        self,
+        resolver: &mut R,
+    ) -> Result<Self, Diagnostic> {
+        let mut stack = Vec::new();
+        let mut loaded = BTreeSet::new();
+        resolve_document_includes(self, resolver, &mut stack, &mut loaded)
+    }
 }
 
 fn iter_entity(entity: &EdlEntity) -> Box<dyn Iterator<Item = &EdlEntity> + '_> {
@@ -172,7 +257,11 @@ fn resolve_shallow(
     let mut resolved = entity.clone();
     resolved.children.clear();
     if let Some(reference) = &entity.extends {
-        let parent_id = normalize_id(namespace, reference);
+        let entity_namespace = entity
+            .qualified_id
+            .split_once(':')
+            .map_or(namespace, |(entity_namespace, _)| entity_namespace);
+        let parent_id = normalize_id(entity_namespace, reference);
         let Some(parent) = raw.get(&parent_id) else {
             return Err(Diagnostic::validation(
                 entity.span,
@@ -213,6 +302,103 @@ fn merge_entity(target: &mut EdlEntity, parent: &EdlEntity) {
         }
     }
     target.components = components;
+}
+
+fn resolve_document_includes<R: IncludeResolver>(
+    mut document: EdlDocument,
+    resolver: &mut R,
+    stack: &mut Vec<String>,
+    loaded: &mut BTreeSet<String>,
+) -> Result<EdlDocument, Diagnostic> {
+    let includes = std::mem::take(&mut document.includes);
+    if includes.is_empty() {
+        return Ok(document);
+    }
+
+    let mut entities = Vec::new();
+    let mut meta = Vec::new();
+    let mut requires = Vec::new();
+    let mut schema = None;
+
+    for include in includes {
+        if let Some(position) = stack.iter().position(|src| src == &include.src) {
+            let mut chain = stack[position..].to_vec();
+            chain.push(include.src.clone());
+            return Err(Diagnostic::validation(
+                include.span,
+                format!("ciclo de include: {}", chain.join(" -> ")),
+            ));
+        }
+        if !loaded.insert(include.src.clone()) {
+            continue;
+        }
+        let source = resolver
+            .resolve(&include.src)
+            .map_err(|error| Diagnostic::validation(include.span, error.to_string()))?;
+        stack.push(include.src.clone());
+        let parsed = parse_document(&source).map_err(|error| Diagnostic {
+            kind: error.kind,
+            message: format!("include '{}': {}", include.src, error.message),
+            span: include.span,
+        })?;
+        let included = resolve_document_includes(parsed, resolver, stack, loaded)?;
+        stack.pop();
+
+        if included.version != document.version {
+            return Err(Diagnostic::validation(
+                include.span,
+                format!(
+                    "include '{}' usa versão {} (documento usa {})",
+                    include.src, included.version, document.version
+                ),
+            ));
+        }
+
+        entities.extend(included.entities);
+        meta.extend(included.meta);
+        requires.extend(included.requires);
+        merge_schema(&mut schema, included.schema, false);
+    }
+
+    entities.extend(document.entities);
+    meta.extend(document.meta);
+    requires.extend(document.requires);
+    merge_schema(&mut schema, document.schema, true);
+
+    let mut seen = BTreeSet::new();
+    requires.retain(|namespace| seen.insert(namespace.clone()));
+
+    document.entities = entities;
+    document.meta = meta;
+    document.requires = requires;
+    document.schema = schema;
+    Ok(document)
+}
+
+fn merge_schema(
+    target: &mut Option<SchemaCatalog>,
+    source: Option<SchemaCatalog>,
+    override_existing: bool,
+) {
+    let Some(source) = source else {
+        return;
+    };
+    let Some(catalog) = target else {
+        *target = Some(source);
+        return;
+    };
+    for component in source.components() {
+        let mut merged = catalog
+            .component(&component.name)
+            .cloned()
+            .unwrap_or_else(|| ComponentSchema::new(component.name.clone()));
+        for field in component.fields.values() {
+            if override_existing || merged.field(&field.name).is_none() {
+                merged.insert_field(field.clone());
+            }
+        }
+        catalog.insert_component(merged);
+    }
 }
 
 impl EdlEntity {
@@ -568,9 +754,28 @@ fn parse_document(source: &str) -> Result<EdlDocument, Diagnostic> {
     let mut has_body = false;
     let mut has_schema = false;
     let mut schema = None;
+    let mut includes = Vec::new();
 
     for child in &root.children {
         match child.tag.as_str() {
+            "include" => {
+                reject_unknown_attributes(child, &["src"], "include")?;
+                if !child.children.is_empty() {
+                    return Err(Diagnostic::syntax(
+                        child.span,
+                        "<include> não aceita filhos",
+                    ));
+                }
+                let src = child
+                    .attributes
+                    .get("src")
+                    .filter(|src| !src.trim().is_empty())
+                    .ok_or_else(|| Diagnostic::syntax(child.span, "<include> sem src"))?;
+                includes.push(EdlInclude {
+                    src: src.trim().to_string(),
+                    span: child.span,
+                });
+            }
             "schema" => {
                 if has_schema {
                     return Err(Diagnostic::validation(child.span, "<schema> repetido"));
@@ -655,6 +860,7 @@ fn parse_document(source: &str) -> Result<EdlDocument, Diagnostic> {
         requires,
         entities,
         schema,
+        includes,
     })
 }
 
@@ -831,8 +1037,32 @@ fn reject_unknown_attributes(node: &Node, allowed: &[&str], tag: &str) -> Result
 }
 
 /// Parses and validates an EDL document, resolving `extends` chains.
+///
+/// Root-level `<include>` nodes are preserved in [`EdlDocument::includes`];
+/// use [`parse_edl_with_includes`] to expand them. Relative `extends`
+/// references that point into included files require expansion before
+/// validation.
 pub fn parse_edl(source: &str) -> Result<EdlDocument, Diagnostic> {
     let document = parse_document(source)?;
+    let document = document.resolve_extends()?;
+    validate_resolved(&document)?;
+    Ok(document)
+}
+
+/// Parses, expands `<include>` nodes and validates an EDL document.
+///
+/// Includes are resolved recursively with `resolver`, then `extends` chains and
+/// typed schema instances are validated over the composed document.
+///
+/// # Errors
+///
+/// Returns a [`Diagnostic`] for parse errors, resolver failures, version
+/// mismatches, include cycles, missing prefabs or invalid schema instances.
+pub fn parse_edl_with_includes<R: IncludeResolver>(
+    source: &str,
+    resolver: &mut R,
+) -> Result<EdlDocument, Diagnostic> {
+    let document = parse_document(source)?.resolve_includes(resolver)?;
     let document = document.resolve_extends()?;
     validate_resolved(&document)?;
     Ok(document)

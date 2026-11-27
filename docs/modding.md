@@ -61,6 +61,10 @@ Entidades podem compor templates:
 sobrescrevem o pai e componentes são mesclados por nome. Ciclos e referências
 ausentes falham com `Diagnostic`.
 
+Arquivos podem compor outros com `<include src="...">` no topo do documento.
+O host injeta um `IncludeResolver` em `parse_edl_with_includes`; o core não lê
+arquivos diretamente.
+
 Com `version="2"`, um bloco `<schema>` opcional declara tipos e limites:
 
 ```xml

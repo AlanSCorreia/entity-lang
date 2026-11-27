@@ -47,6 +47,8 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
   válidos.
 - Validação ESL contra schema (`validate_esl_against`): propriedade, domínio,
   unidade e faixa.
+- Includes EDL com `IncludeResolver` injetado (core sem filesystem) e detecção
+  de ciclo.
 - Composição EDL com `extends`/prefabs, merge determinístico e detecção de
   ciclo.
 - Schema de componentes em runtime (`SchemaCatalog`, `FieldType`), com
