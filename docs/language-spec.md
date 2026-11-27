@@ -90,6 +90,8 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
   use a variante com resolver para composição e validação completa.
 - `extends` relativo dentro de um arquivo incluído usa o namespace desse
   arquivo; referências entre arquivos funcionam após a expansão.
+- Campos com `scope="entity"` são validados depois de includes/`extends`, contra
+  todas as entidades do documento composto.
 
 ### Schema explícito (v2)
 
@@ -120,6 +122,9 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
   limites devem ser inteiros.
 - `unit="..."` só vale para `int`/`float` e descreve a unidade esperada pelo
   ESL (`units/s`, `blocks`, ...).
+- `scope="entity"` só vale com `type="string"`: o valor é um id de entidade
+  local ou qualificado, validado contra o documento composto (após includes e
+  `extends`). Referências relativas usam o namespace da entidade dona.
 - `required="true|false"` (default `false`); `default` guarda o valor bruto.
 - `required` controla a presença na instância e pode coexistir com `default`.
 - `default` é validado contra o tipo e os limites na declaração; ele não é

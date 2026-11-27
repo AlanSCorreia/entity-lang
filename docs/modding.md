@@ -63,7 +63,8 @@ ausentes falham com `Diagnostic`.
 
 Arquivos podem compor outros com `<include src="...">` no topo do documento.
 O host injeta um `IncludeResolver` em `parse_edl_with_includes`; o core não lê
-arquivos diretamente.
+arquivos diretamente. Campos `type="string" scope="entity"` referenciam outras
+entidades e são validados só depois da composição completa.
 
 Com `version="2"`, um bloco `<schema>` opcional declara tipos e limites:
 

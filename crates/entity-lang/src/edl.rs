@@ -19,7 +19,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::error::Diagnostic;
-use crate::schema::{ComponentSchema, FieldSchema, FieldType, SchemaCatalog};
+use crate::schema::{ComponentSchema, FieldSchema, FieldScope, FieldType, SchemaCatalog};
 use crate::span::{SourceMap, Span};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -908,8 +908,9 @@ fn parse_schema(node: &Node) -> Result<SchemaCatalog, Diagnostic> {
     Ok(catalog)
 }
 
-const SCHEMA_FIELD_ATTRIBUTES: &[&str] =
-    &["name", "type", "min", "max", "required", "default", "unit"];
+const SCHEMA_FIELD_ATTRIBUTES: &[&str] = &[
+    "name", "type", "min", "max", "required", "default", "unit", "scope",
+];
 
 fn parse_schema_field(node: &Node) -> Result<FieldSchema, Diagnostic> {
     reject_unknown_attributes(node, SCHEMA_FIELD_ATTRIBUTES, "field")?;
@@ -988,6 +989,22 @@ fn parse_schema_field(node: &Node) -> Result<FieldSchema, Diagnostic> {
             ));
         }
         field.unit = Some(unit.to_string());
+    }
+    if let Some(scope) = node.attributes.get("scope") {
+        let scope = scope.trim();
+        let Some(parsed) = FieldScope::from_name(scope) else {
+            return Err(Diagnostic::syntax(
+                node.span,
+                format!("scope de campo desconhecido: '{scope}'"),
+            ));
+        };
+        if ty != FieldType::String {
+            return Err(Diagnostic::syntax(
+                node.span,
+                format!("campo '{name}' exige type=\"string\" para usar scope"),
+            ));
+        }
+        field.scope = Some(parsed);
     }
     Ok(field)
 }
@@ -1077,6 +1094,29 @@ pub fn validate_edl(document: &EdlDocument) -> Result<(), Diagnostic> {
     validate_resolved(&resolved)
 }
 
+fn validate_entity_reference(
+    entity: &EdlEntity,
+    value: &str,
+    document_namespace: &str,
+    entities: &BTreeSet<String>,
+) -> Result<(), String> {
+    let reference = value.trim();
+    if reference.is_empty() {
+        return Err("referência de entidade vazia".to_string());
+    }
+    let namespace = entity
+        .qualified_id
+        .split_once(':')
+        .map_or(document_namespace, |(namespace, _)| namespace);
+    let qualified = normalize_id(namespace, reference);
+    if !entities.contains(&qualified) {
+        return Err(format!(
+            "referência de entidade inexistente: '{reference}' (resolvido para '{qualified}')"
+        ));
+    }
+    Ok(())
+}
+
 fn validate_resolved(document: &EdlDocument) -> Result<(), Diagnostic> {
     // Prefabs are templates: present fields are checked, but required fields
     // are only enforced after a concrete entity extends them.
@@ -1118,6 +1158,18 @@ fn validate_resolved(document: &EdlDocument) -> Result<(), Diagnostic> {
                             format!("campo '{name}' do componente '{}': {error}", component.name),
                         )
                     })?;
+                    if field.scope == Some(FieldScope::Entity) {
+                        validate_entity_reference(entity, value, &document.namespace, &ids)
+                            .map_err(|error| {
+                                Diagnostic::validation(
+                                    component.span,
+                                    format!(
+                                        "campo '{name}' do componente '{}': {error}",
+                                        component.name
+                                    ),
+                                )
+                            })?;
+                    }
                 }
                 for field in component_schema.fields.values() {
                     if !entity.prefab

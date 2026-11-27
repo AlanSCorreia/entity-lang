@@ -1,5 +1,5 @@
 use entity_lang::{
-    parse_edl, ComponentSchema, FieldSchema, FieldType, FieldValueError, SchemaCatalog,
+    parse_edl, ComponentSchema, FieldSchema, FieldScope, FieldType, FieldValueError, SchemaCatalog,
 };
 
 fn parse(source: &str) -> entity_lang::EdlDocument {
@@ -13,7 +13,8 @@ fn field_schema_builder_sets_bounds_required_and_default() {
         .with_max(100.0)
         .with_required(true)
         .with_default("100")
-        .with_unit("hp");
+        .with_unit("hp")
+        .with_scope(FieldScope::Entity);
 
     assert_eq!(field.name, "health");
     assert_eq!(field.ty, FieldType::Integer);
@@ -22,6 +23,7 @@ fn field_schema_builder_sets_bounds_required_and_default() {
     assert!(field.required);
     assert_eq!(field.default.as_deref(), Some("100"));
     assert_eq!(field.unit.as_deref(), Some("hp"));
+    assert_eq!(field.scope, Some(FieldScope::Entity));
 
     let bare = FieldSchema::new("tint", FieldType::Color);
     assert_eq!(bare.min, None);
@@ -29,6 +31,7 @@ fn field_schema_builder_sets_bounds_required_and_default() {
     assert!(!bare.required);
     assert_eq!(bare.default, None);
     assert_eq!(bare.unit, None);
+    assert_eq!(bare.scope, None);
 }
 
 #[test]

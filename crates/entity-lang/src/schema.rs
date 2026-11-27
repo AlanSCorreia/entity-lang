@@ -65,6 +65,31 @@ impl FieldType {
     }
 }
 
+/// Semantic scope attached to a field value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[non_exhaustive]
+pub enum FieldScope {
+    /// The value is an entity id resolved against the document entities.
+    Entity,
+}
+
+impl FieldScope {
+    /// Parses the `scope` attribute used by EDL `<field>` elements.
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "entity" => Some(Self::Entity),
+            _ => None,
+        }
+    }
+
+    /// Returns the canonical name used in EDL.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Entity => "entity",
+        }
+    }
+}
+
 /// Error returned when a raw value is rejected by a [`FieldSchema`].
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -126,6 +151,8 @@ pub struct FieldSchema {
     pub default: Option<String>,
     /// Expected unit for numeric values, such as `blocks` or `units/s`.
     pub unit: Option<String>,
+    /// Optional semantic scope for the value.
+    pub scope: Option<FieldScope>,
 }
 
 impl FieldSchema {
@@ -139,6 +166,7 @@ impl FieldSchema {
             required: false,
             default: None,
             unit: None,
+            scope: None,
         }
     }
 
@@ -172,6 +200,16 @@ impl FieldSchema {
     /// Sets the expected unit for numeric values.
     pub fn with_unit(mut self, unit: impl Into<String>) -> Self {
         self.unit = Some(unit.into());
+        self
+    }
+
+    /// Sets the semantic scope of the value.
+    ///
+    /// [`FieldScope::Entity`] is only valid with [`FieldType::String`]; the
+    /// EDL parser enforces this, and callers constructing schemas manually
+    /// should do the same.
+    pub fn with_scope(mut self, scope: FieldScope) -> Self {
+        self.scope = Some(scope);
         self
     }
 
