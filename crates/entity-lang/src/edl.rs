@@ -541,7 +541,8 @@ fn parse_schema(node: &Node) -> Result<SchemaCatalog, Diagnostic> {
     Ok(catalog)
 }
 
-const SCHEMA_FIELD_ATTRIBUTES: &[&str] = &["name", "type", "min", "max", "required", "default"];
+const SCHEMA_FIELD_ATTRIBUTES: &[&str] =
+    &["name", "type", "min", "max", "required", "default", "unit"];
 
 fn parse_schema_field(node: &Node) -> Result<FieldSchema, Diagnostic> {
     reject_unknown_attributes(node, SCHEMA_FIELD_ATTRIBUTES, "field")?;
@@ -604,6 +605,22 @@ fn parse_schema_field(node: &Node) -> Result<FieldSchema, Diagnostic> {
                 format!("default inválido para campo '{name}': {error}"),
             )
         })?;
+    }
+    if let Some(unit) = node.attributes.get("unit") {
+        let unit = unit.trim();
+        if unit.is_empty() {
+            return Err(Diagnostic::syntax(
+                node.span,
+                format!("unit vazio no campo '{name}'"),
+            ));
+        }
+        if !numeric {
+            return Err(Diagnostic::syntax(
+                node.span,
+                format!("campo '{name}' não aceita unit fora de tipo numérico"),
+            ));
+        }
+        field.unit = Some(unit.to_string());
     }
     Ok(field)
 }

@@ -25,7 +25,9 @@ pub use completion::{completions, symbol_context, Completion, SymbolContext};
 pub use ebl::{parse_ebl, validate_ebl, EblModule};
 pub use edl::{parse_edl, EdlDocument};
 pub use error::{Diagnostic, Diagnostics, ErrorKind};
-pub use esl::{parse_esl, EslContext, EslDomain, EslStylesheet, EslValue};
+pub use esl::{
+    parse_esl, validate_esl, validate_esl_against, EslContext, EslDomain, EslStylesheet, EslValue,
+};
 pub use format::{format_ebl, format_edl, format_esl, format_source, Language};
 pub use interner::{SymbolId, SymbolInterner};
 pub use runtime::{

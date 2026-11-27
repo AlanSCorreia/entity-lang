@@ -1,0 +1,90 @@
+use entity_lang::{parse_edl, parse_esl, validate_esl_against, EslStylesheet, SchemaCatalog};
+
+fn schema() -> SchemaCatalog {
+    let document = parse_edl(
+        r#"<edl version="2"><schema>
+<component name="combat">
+  <field name="health" type="int" min="0" max="100" />
+  <field name="speed" type="float" min="0" max="10" unit="units/s" />
+  <field name="alive" type="bool" />
+  <field name="tint" type="color" />
+  <field name="label" type="string" />
+</component>
+<component name="render">
+  <field name="opacity" type="float" min="0" max="1" />
+</component>
+</schema><body /></edl>"#,
+    )
+    .expect("EDL v2 válido");
+    document.schema.expect("schema explícito")
+}
+
+fn stylesheet(domain: &str, body: &str) -> EslStylesheet {
+    parse_esl(&format!(
+        "@version 2;\n@domain {domain};\nentity.actor {{ {body} }}\n"
+    ))
+    .expect("ESL válido")
+}
+
+fn expect_error(domain: &str, body: &str, expected: &str) {
+    let error = validate_esl_against(&stylesheet(domain, body), &schema()).expect_err(expected);
+    assert!(
+        error.message.contains(expected),
+        "esperado '{expected}' em: {}",
+        error.message
+    );
+}
+
+#[test]
+fn accepts_declarations_that_match_the_schema() {
+    let sheet = parse_esl(
+        r##"@version 2;
+@domain stats;
+entity.actor { health: 100; speed: 4.5 units/s; health: 50%; speed: 50%; }
+#player { health: +10; speed: *1.5; }
+@domain visual;
+entity.actor { tint: "#ffcc00"; tint: #000; label: "Hero"; alive: true; opacity: 0.5; }
+"##,
+    )
+    .expect("ESL válido");
+    validate_esl_against(&sheet, &schema()).expect("declarações compatíveis");
+}
+
+#[test]
+fn rejects_unknown_properties() {
+    expect_error("stats", "mana: 10;", "propriedade desconhecida");
+    expect_error("visual", "shadow: true;", "propriedade desconhecida");
+}
+
+#[test]
+fn rejects_wrong_domains_and_types() {
+    expect_error(
+        "stats",
+        r##"tint: "#fff";"##,
+        "não pertence ao domínio stats",
+    );
+    expect_error("stats", "alive: true;", "não pertence ao domínio stats");
+    expect_error("stats", r#"health: "high";"#, "esperado int");
+    expect_error("visual", "label: 42;", "esperado string");
+    expect_error("visual", r#"tint: "red";"#, "esperado color");
+    expect_error("visual", "alive: 1;", "esperado bool");
+}
+
+#[test]
+fn rejects_bounds_and_fractional_integers() {
+    expect_error("stats", "health: 101;", "acima do máximo 100");
+    expect_error("stats", "health: -1;", "abaixo do mínimo 0");
+    expect_error("stats", "health: 99.5;", "esperado valor inteiro");
+    expect_error("stats", "speed: 20 units/s;", "acima do máximo 10");
+}
+
+#[test]
+fn rejects_unit_mismatches() {
+    expect_error("stats", "speed: 4.5;", "unidade obrigatória: 'units/s'");
+    expect_error(
+        "stats",
+        "speed: 4.5 blocks/s;",
+        "unidade 'blocks/s' não corresponde a 'units/s'",
+    );
+    expect_error("stats", "health: 10 hp;", "unidade inesperada: 'hp'");
+}

@@ -100,7 +100,7 @@ const SCHEMA_V2: &str = r#"
   <schema>
     <component name="health">
       <field name="max" type="int" min="0" max="100" required="true" default="100" />
-      <field name="speed" type="float" min="0.5" />
+      <field name="speed" type="float" min="0.5" unit="units/s" />
       <field name="alive" type="bool" />
       <field name="tint" type="color" />
       <field name="label" type="string" />
@@ -135,6 +135,10 @@ fn parses_v2_schema_blocks() {
     assert_eq!(
         health.field("speed").expect("campo speed").ty,
         FieldType::Float
+    );
+    assert_eq!(
+        health.field("speed").expect("campo speed").unit.as_deref(),
+        Some("units/s")
     );
     assert_eq!(
         health.field("alive").expect("campo alive").ty,
@@ -201,7 +205,7 @@ fn rejects_invalid_schema_declarations() {
     assert!(unknown_type.message.contains("tipo de campo desconhecido"));
 
     let unknown_attribute = parse_schema_block(
-        r#"<component name="a"><field name="x" type="int" unit="m" /></component>"#,
+        r#"<component name="a"><field name="x" type="int" precision="2" /></component>"#,
     )
     .expect_err("atributo desconhecido");
     assert!(unknown_attribute.message.contains("atributo desconhecido"));
@@ -265,6 +269,26 @@ fn rejects_invalid_schema_declarations() {
     )
     .expect_err("limite em bool");
     assert!(non_numeric_bound.message.contains("fora de tipo numérico"));
+
+    let non_numeric_unit = parse_schema_block(
+        r#"<component name="a"><field name="x" type="string" unit="m" /></component>"#,
+    )
+    .expect_err("unidade em string");
+    assert!(non_numeric_unit
+        .message
+        .contains("não aceita unit fora de tipo numérico"));
+
+    let empty_unit = parse_schema_block(
+        r#"<component name="a"><field name="x" type="float" unit="" /></component>"#,
+    )
+    .expect_err("unidade vazia");
+    assert!(empty_unit.message.contains("unit vazio"));
+
+    let blank_unit = parse_schema_block(
+        r#"<component name="a"><field name="x" type="float" unit="   " /></component>"#,
+    )
+    .expect_err("unidade em branco");
+    assert!(blank_unit.message.contains("unit vazio"));
 
     let invalid_required = parse_schema_block(
         r#"<component name="a"><field name="x" type="int" required="yes" /></component>"#,

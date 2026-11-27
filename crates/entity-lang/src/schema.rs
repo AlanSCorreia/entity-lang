@@ -52,6 +52,17 @@ impl FieldType {
             Self::String => "string",
         }
     }
+
+    /// Returns `true` when `value` is a valid textual representation of this type.
+    pub fn accepts(self, value: &str) -> bool {
+        match self {
+            Self::Bool => matches!(value, "true" | "false"),
+            Self::Integer => value.parse::<i64>().is_ok(),
+            Self::Float => value.parse::<f64>().is_ok_and(f64::is_finite),
+            Self::Color => is_color(value),
+            Self::String => true,
+        }
+    }
 }
 
 /// Error returned when a raw value is rejected by a [`FieldSchema`].
@@ -113,6 +124,8 @@ pub struct FieldSchema {
     ///
     /// Validated against type and bounds, but not injected into instances.
     pub default: Option<String>,
+    /// Expected unit for numeric values, such as `blocks` or `units/s`.
+    pub unit: Option<String>,
 }
 
 impl FieldSchema {
@@ -125,6 +138,7 @@ impl FieldSchema {
             max: None,
             required: false,
             default: None,
+            unit: None,
         }
     }
 
@@ -152,6 +166,12 @@ impl FieldSchema {
     /// injected into component instances.
     pub fn with_default(mut self, default: impl Into<String>) -> Self {
         self.default = Some(default.into());
+        self
+    }
+
+    /// Sets the expected unit for numeric values.
+    pub fn with_unit(mut self, unit: impl Into<String>) -> Self {
+        self.unit = Some(unit.into());
         self
     }
 

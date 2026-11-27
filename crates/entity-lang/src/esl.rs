@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use crate::error::Diagnostic;
+use crate::schema::{FieldSchema, FieldType, SchemaCatalog};
 use crate::span::{SourceMap, Span};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -818,6 +819,164 @@ pub fn validate_esl(stylesheet: &EslStylesheet) -> Result<(), Diagnostic> {
                     ));
                 }
             }
+        }
+    }
+    Ok(())
+}
+
+/// Validates ESL declarations against a component schema.
+///
+/// A property is resolved by name across every component in `schema`. The
+/// declaration is accepted when at least one matching field accepts it, which
+/// keeps shared property names usable across components.
+///
+/// - Unknown properties are rejected.
+/// - `stats` only accepts numeric fields; `visual` accepts any field type.
+/// - Numeric modifiers (`+`/`*`) are valid only in `stats`.
+/// - Values must match the field type and, for numeric fields, its unit and
+///   `min`/`max` bounds. Percentages are checked as proportions and do not
+///   require a unit.
+/// - ESL numbers are `f32`; integers above 2^24 may lose precision before
+///   validation.
+///
+/// # Errors
+///
+/// Returns a [`Diagnostic`] at the declaration span for the first declaration
+/// that no matching schema field accepts.
+///
+/// Returns a [`Diagnostic`] at the declaration span for the first declaration
+/// that no matching schema field accepts.
+pub fn validate_esl_against(
+    stylesheet: &EslStylesheet,
+    schema: &SchemaCatalog,
+) -> Result<(), Diagnostic> {
+    for block in &stylesheet.blocks {
+        for rule in &block.rules {
+            for declaration in &rule.declarations {
+                validate_declaration(block.domain, declaration, schema)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_declaration(
+    domain: EslDomain,
+    declaration: &EslDeclaration,
+    schema: &SchemaCatalog,
+) -> Result<(), Diagnostic> {
+    let candidates = schema
+        .components()
+        .filter_map(|component| {
+            component
+                .field(&declaration.property)
+                .map(|field| (component.name.as_str(), field))
+        })
+        .collect::<Vec<_>>();
+    if candidates.is_empty() {
+        return Err(Diagnostic::validation(
+            declaration.span,
+            format!(
+                "propriedade desconhecida no schema: '{}'",
+                declaration.property
+            ),
+        ));
+    }
+
+    let mut first_error = None;
+    for (component, field) in candidates {
+        match validate_esl_value(domain, field, &declaration.value) {
+            Ok(()) => return Ok(()),
+            Err(error) => {
+                first_error.get_or_insert_with(|| format!("{error} (componente '{component}')"));
+            }
+        }
+    }
+    let reason = first_error.unwrap_or_else(|| "valor incompatível".to_string());
+    Err(Diagnostic::validation(
+        declaration.span,
+        format!("propriedade '{}': {reason}", declaration.property),
+    ))
+}
+
+fn validate_esl_value(
+    domain: EslDomain,
+    field: &FieldSchema,
+    value: &EslValue,
+) -> Result<(), String> {
+    if domain == EslDomain::Stats && !matches!(field.ty, FieldType::Integer | FieldType::Float) {
+        return Err(format!(
+            "propriedade não numérica ({}) não pertence ao domínio stats",
+            field.ty.name()
+        ));
+    }
+
+    match field.ty {
+        FieldType::Integer | FieldType::Float => match value {
+            EslValue::Add(_) | EslValue::Multiply(_) => {
+                if domain == EslDomain::Stats {
+                    Ok(())
+                } else {
+                    Err("modificador numérico exige o domínio stats".to_string())
+                }
+            }
+            EslValue::Number(number) => {
+                validate_unit(field, None)?;
+                validate_numeric(field, f64::from(*number), true)
+            }
+            EslValue::Unit { value, unit } => {
+                validate_unit(field, Some(unit))?;
+                validate_numeric(field, f64::from(*value), true)
+            }
+            EslValue::Percentage(value) => {
+                validate_numeric(field, f64::from(*value) / 100.0, false)
+            }
+            EslValue::Bool(_) | EslValue::String(_) | EslValue::Symbol(_) => {
+                Err(format!("tipo inválido: esperado {}", field.ty.name()))
+            }
+        },
+        FieldType::Bool => match value {
+            EslValue::Bool(_) => Ok(()),
+            _ => Err("tipo inválido: esperado bool".to_string()),
+        },
+        FieldType::Color => match value {
+            EslValue::String(text) | EslValue::Symbol(text) if field.ty.accepts(text) => Ok(()),
+            _ => Err("tipo inválido: esperado color".to_string()),
+        },
+        FieldType::String => match value {
+            EslValue::String(_) | EslValue::Symbol(_) => Ok(()),
+            _ => Err("tipo inválido: esperado string".to_string()),
+        },
+    }
+}
+
+fn validate_unit(field: &FieldSchema, unit: Option<&str>) -> Result<(), String> {
+    match (&field.unit, unit) {
+        (Some(expected), Some(found)) if expected == found => Ok(()),
+        (Some(expected), Some(found)) => {
+            Err(format!("unidade '{found}' não corresponde a '{expected}'"))
+        }
+        (Some(expected), None) => Err(format!("unidade obrigatória: '{expected}'")),
+        (None, Some(found)) => Err(format!("unidade inesperada: '{found}'")),
+        (None, None) => Ok(()),
+    }
+}
+
+fn validate_numeric(field: &FieldSchema, number: f64, integral: bool) -> Result<(), String> {
+    if !number.is_finite() {
+        return Err("valor numérico não finito".to_string());
+    }
+    if integral && field.ty == FieldType::Integer && number.fract() != 0.0 {
+        return Err(format!("esperado valor inteiro, encontrado {number}"));
+    }
+    if let Some(minimum) = field.min {
+        if number < minimum {
+            return Err(format!("valor {number} abaixo do mínimo {minimum}"));
+        }
+    }
+    if let Some(maximum) = field.max {
+        if number > maximum {
+            return Err(format!("valor {number} acima do máximo {maximum}"));
         }
     }
     Ok(())

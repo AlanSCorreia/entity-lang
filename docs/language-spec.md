@@ -41,7 +41,7 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
   <schema>
     <component name="health">
       <field name="max" type="int" min="0" max="100" required="true" default="100" />
-      <field name="speed" type="float" min="0" />
+      <field name="speed" type="float" min="0" unit="units/s" />
       <field name="alive" type="bool" />
       <field name="tint" type="color" />
       <field name="label" type="string" />
@@ -61,6 +61,8 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 - Tipos: `bool`, `int` (ou `integer`), `float`, `color` e `string`.
 - `min`/`max` só valem para `int`/`float`, com `min <= max`; em `int` os
   limites devem ser inteiros.
+- `unit="..."` só vale para `int`/`float` e descreve a unidade esperada pelo
+  ESL (`units/s`, `blocks`, ...).
 - `required="true|false"` (default `false`); `default` guarda o valor bruto.
 - `required` controla a presença na instância e pode coexistir com `default`.
 - `default` é validado contra o tipo e os limites na declaração; ele não é
@@ -108,6 +110,21 @@ entity.actor { tint: "#ffcc00"; }
 - Seletores: `tag`, `.class`, `#id`, `:state`, `[chave]`, `[chave=valor]`, `[chave>=valor]`.
 - IDs qualificados usam `#namespace::id` no seletor.
 - Valores: número, número com unidade (`4.5 units/s`), porcentagem, booleano, string e símbolo.
+
+### Validação contra schema
+
+`validate_esl_against(stylesheet, schema)` valida as declarações contra um
+`SchemaCatalog`:
+
+- A propriedade é resolvida pelo nome em todos os componentes; a declaração é
+  aceita se ao menos um campo correspondente a aceitar.
+- `stats` só aceita campos numéricos; `visual` aceita qualquer tipo.
+- Modificadores `+`/`*` só valem em `stats`.
+- Valores numéricos respeitam `unit` e `min`/`max` do campo; percentuais são
+  comparados como proporções (`50%` → `0.5`) e não exigem unidade.
+- `int` exige valor inteiro para bases numéricas. Números ESL são `f32`, então
+  inteiros acima de `2^24` podem perder precisão antes da checagem.
+- Propriedades ausentes do schema são erro.
 
 ## EBL — Entity Behavior Language
 

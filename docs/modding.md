@@ -97,6 +97,8 @@ entity.actor {
 - `stats` resolve `(base + soma(adds)) * produto(multipliers)`.
 - `visual` não aceita `+`/`*`; vence o seletor mais específico.
 - IDs qualificados usam `#namespace::id`.
+- Com um `SchemaCatalog` (de um EDL v2), `validate_esl_against` verifica
+  propriedade, domínio, unidade e faixa de cada declaração.
 
 ## EBL
 

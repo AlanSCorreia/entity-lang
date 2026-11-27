@@ -44,6 +44,8 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
 - EDL v2 opcional com bloco `<schema>` (`<component>`/`<field>`), exposto em
   `EdlDocument.schema`, com validação tipada de instâncias e arquivos v1
   válidos.
+- Validação ESL contra schema (`validate_esl_against`): propriedade, domínio,
+  unidade e faixa.
 - Schema de componentes em runtime (`SchemaCatalog`, `FieldType`), com
   inferência best-effort a partir das instâncias do EDL v1.
 - Golden files EDL/ESL/EBL e testes de compatibilidade/format/idempotência.
