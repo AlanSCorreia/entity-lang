@@ -38,12 +38,12 @@
 - [x] Trace por módulo/handler.
 - [x] Perfil de custo por handler.
 
-## 1.0 — Estabilização (em andamento)
+## 1.0 — Estabilização (concluída)
 
 - [x] Schema versionado e política de depreciação.
 - [x] Golden files e testes de compatibilidade.
 - [x] Documentação de modding e sandbox.
-- [ ] Publicação dos crates (metadados e dry-run do core prontos; upload real pendente de credenciais/crates.io).
+- [x] Publicação dos crates (`entity-lang` e `entity-lang-bevy` 0.1.0 no crates.io).
 
 ## Fora de escopo
 

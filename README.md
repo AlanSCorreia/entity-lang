@@ -19,6 +19,8 @@ O núcleo não depende de Bevy. A integração fica no crate separado
 
 ## Estado desta versão
 
+Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
+
 - Parsers, ASTs, spans e validação para EDL, ESL e EBL.
 - Cascata ESL `(base + adds) * multipliers` no domínio `stats`.
 - Domínio `visual` separado, sem modificadores numéricos.
