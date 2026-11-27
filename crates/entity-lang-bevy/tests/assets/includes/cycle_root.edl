@@ -1,0 +1,4 @@
+<edl version="1" namespace="core">
+  <include src="cycle_a.edl" />
+  <body />
+</edl>

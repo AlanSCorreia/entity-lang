@@ -1,0 +1,4 @@
+<edl version="1" namespace="core">
+  <include src="does_not_exist.edl" />
+  <body />
+</edl>

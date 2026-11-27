@@ -88,6 +88,14 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 - O documento incluído deve usar a mesma versão do documento que o inclui.
 - `parse_edl` preserva os includes em `EdlDocument.includes` sem expandi-los;
   use a variante com resolver para composição e validação completa.
+- `parse_edl_unresolved` expõe o estágio bruto: preserva `<include>` e
+  `extends` sem resolvê-los, para hosts que precisam inspecionar/pré-carregar a
+  árvore antes da composição.
+- No adapter Bevy, `src` é resolvido relativo ao arquivo que declara o include
+  (inclusive em includes aninhados) e cada arquivo incluído vira dependência do
+  loader, participando de hot reload e `LoadedWithDependencies`.
+- Por segurança, o adapter recusa `..` que escape da raiz de assets e
+  `src` que troque de asset source (`outro://...`).
 - `extends` relativo dentro de um arquivo incluído usa o namespace desse
   arquivo; referências entre arquivos funcionam após a expansão.
 - Campos com `scope="entity"` são validados depois de includes/`extends`, contra

@@ -1,0 +1,11 @@
+<edl version="1" namespace="base">
+  <header>
+    <meta name="title" value="Base" />
+    <require namespace="shared" />
+  </header>
+  <body>
+    <entity id="guard" prefab="true" class="actor">
+      <component name="health" max="100" />
+    </entity>
+  </body>
+</edl>

@@ -26,8 +26,8 @@ pub use completion::{
 };
 pub use ebl::{parse_ebl, validate_ebl, EblModule};
 pub use edl::{
-    parse_edl, parse_edl_with_includes, validate_edl, EdlDocument, EdlEntity, EdlInclude,
-    IncludeError, IncludeResolver,
+    parse_edl, parse_edl_unresolved, parse_edl_with_includes, validate_edl, EdlDocument, EdlEntity,
+    EdlInclude, IncludeError, IncludeResolver,
 };
 pub use error::{Diagnostic, Diagnostics, ErrorKind};
 pub use esl::{

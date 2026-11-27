@@ -1,0 +1,6 @@
+<edl version="1" namespace="extra">
+  <include src="helpers.edl" />
+  <body>
+    <entity id="scout" class="actor" />
+  </body>
+</edl>

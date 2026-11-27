@@ -1,6 +1,9 @@
 use std::collections::BTreeMap;
 
-use entity_lang::{parse_edl, parse_edl_with_includes, FieldType, IncludeError, IncludeResolver};
+use entity_lang::{
+    parse_edl, parse_edl_unresolved, parse_edl_with_includes, FieldType, IncludeError,
+    IncludeResolver,
+};
 
 struct MapResolver {
     files: BTreeMap<String, String>,
@@ -261,6 +264,24 @@ fn merges_schema_with_local_precedence() {
     );
     assert_eq!(health.field("speed").expect("speed").ty, FieldType::Float);
     assert_eq!(health.field("tint").expect("tint").ty, FieldType::Color);
+}
+
+#[test]
+fn unresolved_parse_preserves_includes_and_extends() {
+    let source = r#"
+<edl version="1" namespace="core">
+  <include src="base.edl" />
+  <body>
+    <entity id="elite" extends="base::guard" />
+  </body>
+</edl>"#;
+    let document = parse_edl_unresolved(source).expect("parse sem resolução");
+
+    assert_eq!(document.includes.len(), 1);
+    assert_eq!(document.includes[0].src, "base.edl");
+    let elite = document.entity("core:elite").expect("elite");
+    assert_eq!(elite.extends.as_deref(), Some("base::guard"));
+    assert!(elite.classes.is_empty());
 }
 
 #[test]

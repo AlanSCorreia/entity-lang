@@ -23,16 +23,29 @@ O `AssetPlugin` deve ser adicionado antes de `EntityLanguagePlugin`.
 | Extensão | Asset | Conteúdo |
 |---|---|---|
 | `.edl` | `EdlAsset` | `EdlDocument` |
-
-O `EdlLoader` usa `parse_edl`, que resolve `extends` antes de devolver o
-documento. `<include>` ainda não é expandido pelo loader atual: use
-`parse_edl_with_includes` com um `IncludeResolver` no host (o resolver via
-`AssetServer` chega na etapa seguinte). `EdlAsset::document` já contém as
-entidades compostas; prefabs permanecem no documento e podem ser filtrados com
-`document.prefabs()`/`document.spawnable_entities()` (iteradores achatados, que
-incluem entidades aninhadas).
 | `.esl` | `EslAsset` | `EslStylesheet` |
 | `.ebl` | `EblAsset` | `EblModule` |
+
+O `EdlLoader` usa `parse_edl_unresolved` para descobrir a árvore de includes e
+depois `parse_edl_with_includes`: o documento entregue já tem `<include>`
+expandidos, `extends` resolvidos e instâncias de schema validadas. Cada `src` é
+resolvido relativo ao arquivo que o declara (inclusive em includes aninhados) e
+lido com `LoadContext::read_asset_bytes`, que registra o arquivo como dependência
+do loader — hot reload e `LoadedWithDependencies` consideram os incluídos.
+Include ausente, ciclo, versão incompatível ou erro de parse viram `Diagnostic`
+com o span do `<include>`.
+
+Por segurança, o resolver rejeita `..` que escape da raiz de assets e troca de
+asset source (`outro://...`), evitando path traversal e leitura de fontes não
+permitidas pelo mod.
+
+Hosts que compõem EDL fora do loader podem montar um `AssetIncludeResolver` com
+os mesmos fontes e chamar `parse_edl_with_includes` diretamente.
+
+`EdlAsset::document` contém as entidades compostas; prefabs permanecem no
+documento e podem ser filtrados com
+`document.prefabs()`/`document.spawnable_entities()` (iteradores achatados, que
+incluem entidades aninhadas).
 
 Carregamento:
 

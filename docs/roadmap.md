@@ -63,7 +63,7 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 - [x] `extends`/prefabs com merge determinístico e detecção de ciclo.
 - [x] `<include src>` com `IncludeResolver` injetado (core sem filesystem).
 - [x] Referências tipadas (`scope="entity"`) validadas após includes/extends.
-- [ ] Resolver de includes no adapter Bevy usando `AssetServer`.
+- [x] Resolver de includes no adapter Bevy usando `AssetServer`.
 - [ ] Testes de composição, ciclo e referência inexistente.
 
 ## 1.3 — ESL expressivo (planejada)

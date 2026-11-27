@@ -51,6 +51,9 @@ Publicado no crates.io como `entity-lang 0.1.0` e `entity-lang-bevy 0.1.0`.
   includes/extends.
 - Includes EDL com `IncludeResolver` injetado (core sem filesystem) e detecção
   de ciclo.
+- Resolver de includes no adapter Bevy via `LoadContext`/`AssetServer`, com
+  caminhos relativos ao arquivo declarante e arquivos incluídos como
+  dependências do loader.
 - Composição EDL com `extends`/prefabs, merge determinístico e detecção de
   ciclo.
 - Schema de componentes em runtime (`SchemaCatalog`, `FieldType`), com

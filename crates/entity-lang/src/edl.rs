@@ -1066,6 +1066,21 @@ pub fn parse_edl(source: &str) -> Result<EdlDocument, Diagnostic> {
     Ok(document)
 }
 
+/// Parses an EDL document without resolving `extends` or `<include>` nodes.
+///
+/// This is the raw composition stage: entities keep their `extends` references,
+/// root-level includes stay in [`EdlDocument::includes`] and no validation runs.
+/// Hosts that need to inspect the graph before resolving it (for example to
+/// prefetch include sources through an asset system) can use this function and
+/// then run [`EdlDocument::resolve_includes`] or [`parse_edl_with_includes`].
+///
+/// # Errors
+///
+/// Returns a [`Diagnostic`] for syntax errors in the source.
+pub fn parse_edl_unresolved(source: &str) -> Result<EdlDocument, Diagnostic> {
+    parse_document(source)
+}
+
 /// Parses, expands `<include>` nodes and validates an EDL document.
 ///
 /// Includes are resolved recursively with `resolver`, then `extends` chains and

@@ -1,0 +1,5 @@
+<edl version="1" namespace="helpers">
+  <body>
+    <entity id="beacon" />
+  </body>
+</edl>

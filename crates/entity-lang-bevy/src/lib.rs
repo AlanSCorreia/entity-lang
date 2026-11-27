@@ -10,7 +10,7 @@ pub use behavior::{
     BehaviorEvent, BehaviorEventSet, BehaviorInstance, BehaviorPlugin, BehaviorRuntime,
     BehaviorSpawnError, BehaviorTickSet, NoopBehaviorBridge, NoopEffectHandler,
 };
-pub use loader::{EblLoader, EdlLoader, EslLoader};
+pub use loader::{AssetIncludeResolver, EblLoader, EdlLoader, EslLoader};
 pub use plugin::{EntityLanguagePlugin, EntityLanguageRegistry, EntityLanguageStatus};
 
 use bevy::asset::Asset;

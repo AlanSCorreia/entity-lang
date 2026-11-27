@@ -1,0 +1,9 @@
+<edl version="1" namespace="core">
+  <include src="base.edl" />
+  <include src="nested/extra.edl" />
+  <body>
+    <entity id="elite" extends="base::guard" class="elite">
+      <component name="health" current="80" />
+    </entity>
+  </body>
+</edl>
