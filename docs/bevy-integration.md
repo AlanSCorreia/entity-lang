@@ -149,6 +149,61 @@ cargo run -p entity-lang --bin entity-lang-complete -- \
   assets/theme.esl <offset> --schema assets/core.edl
 ```
 
+## Aplicação automática de ESL (`EslBinding`)
+
+O componente `EslBinding` associa uma entidade a um `EslAsset` e a um sujeito de
+seletor. O sistema `resolve_esl_bindings` roda em `Update` no `EslResolveSet` e
+publica o resultado em `EslResolved`.
+
+```rust
+use bevy::prelude::*;
+use entity_lang_bevy::{EslAsset, EslBinding, EslResolved};
+
+fn bind_entity(mut commands: Commands, theme: Handle<EslAsset>) {
+    let parent = commands
+        .spawn(EslBinding::new(theme.clone()).with_class("container"))
+        .id();
+    commands.spawn((
+        ChildOf(parent),
+        EslBinding::new(theme)
+            .with_id("core::player")
+            .with_class("actor")
+            .with_state("burning")
+            .with_attribute("level", "3"),
+    ));
+}
+
+fn read_style(query: Query<&EslResolved>) {
+    for resolved in &query {
+        let _speed = resolved.stats.get("speed");
+        let _tint = resolved.visuals.get("tint");
+        for error in &resolved.errors {
+            error!("ESL: {}: {}", error.property, error.message);
+        }
+    }
+}
+```
+
+- `EslBindingSubject` começa com tag `entity`, id vazio, sem classes/states e
+  sem atributos; use os builders `with_tag`/`with_id`/`with_class`/`with_state`/
+  `with_attribute`.
+- Os ancestrais vêm da hierarquia `ChildOf`, do pai imediato para a raiz.
+  Ancestrais sem `EslBinding` entram como gaps: `>` exige o pai real e
+  descendente atravessa o gap.
+- `EslResolved` contém `stats: BTreeMap<String, f32>`,
+  `visuals: BTreeMap<String, EslValue>`, `custom_properties` crus e `errors`
+  determinísticos/deduplicados. Propriedades que não casam com nenhuma regra não
+  aparecem.
+- O sistema recalcula quando o `EslBinding` (da própria entidade ou de um
+  ancestral) muda, quando a hierarquia/reparent muda, e quando o asset é
+  adicionado/modificado/carregado. Remove `EslResolved` quando o asset ou o
+  próprio binding é removido, ou quando o binding troca para um asset ainda não
+  carregado. Eventos de asset são observados no update seguinte.
+- `Commands` são diferidos: sistemas de jogo devem rodar depois de
+  `EslResolveSet` (ou ler no frame seguinte) para observar `EslResolved`.
+- O mapeamento de valores resolvidos para componentes ECS do jogo é a camada
+  `ComponentBinding` (etapa seguinte); por enquanto o jogo lê `EslResolved`.
+
 ## Runtime de comportamento (0.3)
 
 O adapter inclui o componente `BehaviorInstance` e o `BehaviorPlugin`. O jogo

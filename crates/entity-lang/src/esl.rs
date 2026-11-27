@@ -12,11 +12,15 @@
 //! ```
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::LazyLock;
 
 use crate::error::Diagnostic;
 use crate::esl_eval::{EslEvalError, EslEvaluator};
 use crate::schema::{FieldSchema, FieldScope, FieldType, SchemaCatalog};
 use crate::span::{SourceMap, Span};
+
+static EMPTY_CLASSES: LazyLock<HashSet<String>> = LazyLock::new(HashSet::new);
+static EMPTY_ATTRIBUTES: LazyLock<BTreeMap<String, String>> = LazyLock::new(BTreeMap::new);
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum EslCascadePolicy {
@@ -99,6 +103,9 @@ pub struct EslCompound {
 
 impl EslCompound {
     fn matches(&self, context: &EslContext<'_>) -> bool {
+        if !context.subject.bound {
+            return false;
+        }
         let subject = &context.subject;
         if let Some(target) = &self.tag {
             if target != subject.tag {
@@ -388,6 +395,8 @@ pub struct EslSubject<'a> {
     pub classes: &'a HashSet<String>,
     pub states: &'a HashSet<String>,
     pub attributes: &'a BTreeMap<String, String>,
+    /// `false` for hierarchy gaps that must not match any compound selector.
+    pub bound: bool,
 }
 
 /// Selector context: the subject plus its ancestors, nearest parent first.
@@ -412,6 +421,22 @@ impl<'a> EslSubject<'a> {
             classes,
             states,
             attributes,
+            bound: true,
+        }
+    }
+
+    /// Creates a hierarchy gap that never matches a compound selector.
+    ///
+    /// The adapter inserts gaps for ancestors without an `EslBinding`, so `>`
+    /// keeps meaning "direct parent" instead of collapsing the chain.
+    pub fn gap() -> Self {
+        Self {
+            tag: "",
+            id: "",
+            classes: &EMPTY_CLASSES,
+            states: &EMPTY_CLASSES,
+            attributes: &EMPTY_ATTRIBUTES,
+            bound: false,
         }
     }
 }

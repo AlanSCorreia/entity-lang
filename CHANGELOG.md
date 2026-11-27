@@ -31,6 +31,12 @@
   (quebra de API: atualize construções por literal para `EslContext::from_parts`
   ou `EslContext::with_ancestors`). `EslSelector` passa a ser uma lista de
   compostos com combinadores.
+- `EslBinding`/`EslResolved` no adapter Bevy: resolução automática da cascata
+  por entidade, usando `ChildOf` como ancestrais (gaps para entidades sem
+  binding), recalculando em mudanças de binding/asset/hierarquia e limpando o
+  resultado quando binding/asset somem. `EslResolveSet` permite ordenar sistemas
+  que leem o resultado. O mapeamento para componentes ECS chega na etapa
+  `ComponentBinding`.
 - AST: `EslRule` ganha `layer` e `EslStylesheet` ganha `layers`/`cascade`;
   `EslCascadePolicy` é exportado. Consumidores que constroem essas structs por
   literal precisam preencher os novos campos.
