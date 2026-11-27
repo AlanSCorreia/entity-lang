@@ -1,6 +1,8 @@
 use std::collections::BTreeMap;
 
-use entity_lang::{parse_edl, parse_edl_with_includes, FieldScope, IncludeError, IncludeResolver};
+use entity_lang::{
+    parse_edl, parse_edl_with_includes, ErrorKind, FieldScope, IncludeError, IncludeResolver,
+};
 
 struct MapResolver {
     files: BTreeMap<String, String>,
@@ -116,6 +118,73 @@ fn validates_references_after_includes() {
     let error = parse_edl_with_includes(&broken, &mut resolver)
         .expect_err("referência pós-include ausente");
     assert!(error.message.contains("base:missing"));
+}
+
+#[test]
+fn validates_references_between_sibling_includes() {
+    let source = r#"
+<edl version="2" namespace="core">
+  <include src="actors.edl" />
+  <include src="targets.edl" />
+  <schema>
+    <component name="ai">
+      <field name="target" type="string" scope="entity" />
+    </component>
+  </schema>
+  <body />
+</edl>"#;
+    let actors = r#"
+<edl version="2" namespace="actors">
+  <body><entity id="scout"><component name="ai" target="targets::guard" /></entity></body>
+</edl>"#;
+    let targets = r#"
+<edl version="2" namespace="targets">
+  <body><entity id="guard" /></body>
+</edl>"#;
+    let mut resolver = MapResolver::new(&[("actors.edl", actors), ("targets.edl", targets)]);
+    parse_edl_with_includes(source, &mut resolver).expect("referência entre includes irmãos");
+
+    let broken = actors.replace("targets::guard", "targets::ghost");
+    let mut resolver =
+        MapResolver::new(&[("actors.edl", broken.as_str()), ("targets.edl", targets)]);
+    let error = parse_edl_with_includes(source, &mut resolver).expect_err("referência ausente");
+    assert!(error.message.contains("targets::ghost"));
+    assert!(error.message.contains("targets:ghost"));
+    assert!(error.message.contains("campo 'target' do componente 'ai'"));
+    assert_eq!(error.kind, ErrorKind::Validation);
+    assert!(error.span.line > 0);
+}
+
+#[test]
+fn validates_references_in_nested_entities_after_includes() {
+    let source = r#"
+<edl version="2" namespace="core">
+  <include src="base.edl" />
+  <schema>
+    <component name="ai">
+      <field name="target" type="string" scope="entity" />
+    </component>
+  </schema>
+  <body><entity id="root" /></body>
+</edl>"#;
+    let base = r#"
+<edl version="2" namespace="base"><body>
+  <entity id="parent">
+    <entity id="child"><component name="ai" target="core::root" /></entity>
+  </entity>
+</body></edl>"#;
+    let mut resolver = MapResolver::new(&[("base.edl", base)]);
+    parse_edl_with_includes(source, &mut resolver).expect("referência aninhada ao root");
+
+    let broken = base.replace("core::root", "core::missing");
+    let mut resolver = MapResolver::new(&[("base.edl", broken.as_str())]);
+    let error =
+        parse_edl_with_includes(source, &mut resolver).expect_err("referência aninhada ausente");
+    assert!(error.message.contains("core::missing"));
+    assert!(error.message.contains("core:missing"));
+    assert!(error.message.contains("campo 'target' do componente 'ai'"));
+    assert_eq!(error.kind, ErrorKind::Validation);
+    assert!(error.span.line > 0);
 }
 
 #[test]

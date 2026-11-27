@@ -58,13 +58,13 @@ público, sintaxe nova exige `version="2"` e arquivos v1 seguem válidos.
 - [x] Formatter e autocomplete cientes do schema; golden files v2.
 - [x] Documentar o schema em `docs/language-spec.md` e `docs/bevy-integration.md`.
 
-## 1.2 — Composição EDL (em andamento)
+## 1.2 — Composição EDL (concluída)
 
 - [x] `extends`/prefabs com merge determinístico e detecção de ciclo.
 - [x] `<include src>` com `IncludeResolver` injetado (core sem filesystem).
 - [x] Referências tipadas (`scope="entity"`) validadas após includes/extends.
 - [x] Resolver de includes no adapter Bevy usando `AssetServer`.
-- [ ] Testes de composição, ciclo e referência inexistente.
+- [x] Testes de composição, ciclo e referência inexistente.
 
 ## 1.3 — ESL expressivo (planejada)
 

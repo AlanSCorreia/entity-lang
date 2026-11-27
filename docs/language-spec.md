@@ -82,6 +82,8 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
   com `parse_edl_with_includes` ou `EdlDocument::resolve_includes`.
 - Conteúdo incluído vem antes do local: entidades, `meta` e `requires`
   (deduplicados). Definições locais de schema sobrescrevem as incluídas.
+- Includes são processados na ordem de declaração, tanto na raiz quanto dentro de
+  cada arquivo incluído; em `requires` duplicados, a primeira ocorrência vence.
 - Cada `src` é expandido uma vez; includes em diamante não duplicam entidades.
 - Includes aninhados são resolvidos recursivamente; ciclos retornam
   `Diagnostic` com span.

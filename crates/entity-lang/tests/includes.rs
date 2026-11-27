@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use entity_lang::{
-    parse_edl, parse_edl_unresolved, parse_edl_with_includes, FieldType, IncludeError,
+    parse_edl, parse_edl_unresolved, parse_edl_with_includes, ErrorKind, FieldType, IncludeError,
     IncludeResolver,
 };
 
@@ -264,6 +264,129 @@ fn merges_schema_with_local_precedence() {
     );
     assert_eq!(health.field("speed").expect("speed").ty, FieldType::Float);
     assert_eq!(health.field("tint").expect("tint").ty, FieldType::Color);
+}
+
+#[test]
+fn resolves_transitive_extends_across_nested_includes() {
+    let source = r#"
+<edl version="1" namespace="core">
+  <include src="b.edl" />
+  <body>
+    <entity id="final" extends="b::mid" class="final">
+      <component name="stats" z="3" />
+    </entity>
+  </body>
+</edl>"#;
+    let a = r#"
+<edl version="1" namespace="a"><body>
+  <entity id="base" prefab="true" class="base">
+    <component name="stats" x="1" />
+  </entity>
+</body></edl>"#;
+    let b = r#"
+<edl version="1" namespace="b">
+  <include src="a.edl" />
+  <body>
+    <entity id="mid" extends="a::base" prefab="true" class="mid">
+      <component name="stats" y="2" />
+    </entity>
+  </body>
+</edl>"#;
+    let mut resolver = MapResolver::new(&[("a.edl", a), ("b.edl", b)]);
+    let document = parse_edl_with_includes(source, &mut resolver).expect("cadeia entre includes");
+
+    let final_entity = document.entity("core:final").expect("final");
+    assert_eq!(final_entity.classes, ["base", "mid", "final"]);
+    let stats = final_entity.component("stats").expect("stats");
+    assert_eq!(stats.attributes["x"], "1");
+    assert_eq!(stats.attributes["y"], "2");
+    assert_eq!(stats.attributes["z"], "3");
+}
+
+#[test]
+fn detects_extends_cycles_across_includes() {
+    let source = r#"
+<edl version="1" namespace="core">
+  <include src="a.edl" />
+  <include src="b.edl" />
+  <body />
+</edl>"#;
+    let a = r#"<edl version="1" namespace="a"><body><entity id="x" extends="b::y" /></body></edl>"#;
+    let b = r#"<edl version="1" namespace="b"><body><entity id="y" extends="a::x" /></body></edl>"#;
+    let mut resolver = MapResolver::new(&[("a.edl", a), ("b.edl", b)]);
+    let error = parse_edl_with_includes(source, &mut resolver).expect_err("ciclo entre includes");
+
+    assert!(error.message.contains("ciclo de extends"));
+    assert!(error.message.contains("a:x"));
+    assert!(error.message.contains("b:y"));
+}
+
+#[test]
+fn reports_missing_prefab_after_includes() {
+    let source = r#"
+<edl version="1" namespace="core">
+  <include src="base.edl" />
+  <body><entity id="elite" extends="base::nope" /></body>
+</edl>"#;
+    let mut resolver = MapResolver::new(&[("base.edl", BASE)]);
+    let error = parse_edl_with_includes(source, &mut resolver).expect_err("prefab ausente");
+
+    assert!(error
+        .message
+        .contains("prefab não encontrado: 'base::nope'"));
+    assert_eq!(error.kind, ErrorKind::Validation);
+    assert!(error.span.line > 0);
+}
+
+#[test]
+fn merges_multiple_includes_in_declaration_order() {
+    let source = r#"
+<edl version="1" namespace="core">
+  <include src="b.edl" />
+  <include src="a.edl" />
+  <header>
+    <meta name="local" value="L" />
+    <require namespace="other" />
+  </header>
+  <body><entity id="local" /></body>
+</edl>"#;
+    let a = r#"
+<edl version="1" namespace="a">
+  <header>
+    <meta name="a" value="A" />
+    <require namespace="shared" />
+    <require namespace="extra" />
+  </header>
+  <body><entity id="a1" /></body>
+</edl>"#;
+    let b = r#"
+<edl version="1" namespace="b">
+  <header>
+    <meta name="b" value="B" />
+    <require namespace="shared" />
+  </header>
+  <body><entity id="b1" /></body>
+</edl>"#;
+    let mut resolver = MapResolver::new(&[("a.edl", a), ("b.edl", b)]);
+    let document = parse_edl_with_includes(source, &mut resolver).expect("ordem determinística");
+
+    assert_eq!(
+        document
+            .entities
+            .iter()
+            .map(|entity| entity.qualified_id.as_str())
+            .collect::<Vec<_>>(),
+        ["b:b1", "a:a1", "core:local"]
+    );
+    assert_eq!(
+        document
+            .meta
+            .iter()
+            .map(|meta| meta.name.as_str())
+            .collect::<Vec<_>>(),
+        ["b", "a", "local"]
+    );
+    assert_eq!(document.requires, ["shared", "extra", "other"]);
 }
 
 #[test]
