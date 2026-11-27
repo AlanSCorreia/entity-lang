@@ -33,6 +33,15 @@ Contrato V2. O projeto não lê VML/VSS/VAI/VSL antigos.
 - IDs normalizam `namespace::id` para `namespace:id`; IDs já qualificados são preservados.
 - IDs e componentes duplicados são erro.
 
+### Schema em runtime
+
+`SchemaCatalog::from_edl` infere componentes e campos a partir das instâncias
+do documento: `FieldType` (`Bool`, `Integer`, `Float`, `Color`, `String`),
+`required` (campo presente em todas as instâncias), `min`/`max` observados para
+campos numéricos e conflitos resolvidos para `Float` (numéricos) ou `String`.
+Essa inferência é o fallback do EDL v1; o bloco `<schema>` do EDL v2 será a
+fonte autoritativa quando existir.
+
 ## ESL — Entity Style Language
 
 ### Domínios
